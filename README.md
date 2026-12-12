@@ -19,6 +19,7 @@ JSON-backed CRM for spa, hot-tub, and water-fountain businesses.
 - Visit Frequency dropdown for properties
 - Property checklist fields for Pets, Water Access, and Power Access with short notes
 - Customer Lead Status dropdown
+- Preferred Contact Method dropdown with Text as the default
 - Structured property address fields: Street Address, Street Address 2, City, State, and ZIP
 
 The domain remains separate:
