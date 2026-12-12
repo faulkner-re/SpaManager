@@ -95,6 +95,11 @@ class JsonRepositoryTests(unittest.TestCase):
                 "date": "2026-12-12",
                 "timestamp": "2026-12-12T13:00:00+00:00",
                 "ph_value": "7.4",
+                "free_chlorine": "3.0",
+                "total_chlorine": "3.2",
+                "total_alkalinity": "80",
+                "water_temperature": "102.5",
+                "calcium_hardness": "250",
                 "water_readings": "pH 7.4",
                 "chemical_notes": "Added chlorine",
                 "work_notes": "Cleaned filter",
@@ -122,6 +127,11 @@ class JsonRepositoryTests(unittest.TestCase):
         self.assertEqual(str(loaded_visit["customer_id"]), str(customer["id"]))
         self.assertEqual(str(loaded_property["customer_id"]), str(second_customer["id"]))
         self.assertEqual(loaded_property["access_code"], "Gate-123")
+        self.assertEqual(loaded_visit["free_chlorine"], "3.0")
+        self.assertEqual(loaded_visit["total_chlorine"], "3.2")
+        self.assertEqual(loaded_visit["total_alkalinity"], "80")
+        self.assertEqual(loaded_visit["water_temperature"], "102.5")
+        self.assertEqual(loaded_visit["calcium_hardness"], "250")
 
     def test_sensitive_property_fields_are_encrypted_in_json(self) -> None:
         customer = self.repository.create_record(
@@ -632,6 +642,31 @@ class JsonRepositoryTests(unittest.TestCase):
                     "date": "2026-12-12",
                     "time": "12:00",
                     "ph_value": "14.5",
+                },
+            )
+
+        with self.assertRaises(DataValidationError):
+            self.repository.create_record(
+                "visits",
+                {
+                    "customer_id": customer["id"],
+                    "property_id": prop["id"],
+                    "hot_tub_id": hot_tub["id"],
+                    "date": "2026-12-12",
+                    "time": "12:00",
+                    "free_chlorine": "-1",
+                },
+            )
+        with self.assertRaises(DataValidationError):
+            self.repository.create_record(
+                "visits",
+                {
+                    "customer_id": customer["id"],
+                    "property_id": prop["id"],
+                    "hot_tub_id": hot_tub["id"],
+                    "date": "2026-12-12",
+                    "time": "12:00",
+                    "water_temperature": "221",
                 },
             )
 

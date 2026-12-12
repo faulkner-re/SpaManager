@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import threading
@@ -454,6 +455,29 @@ class JsonRepository:
                     raise DataValidationError("pH Value is invalid") from error
                 if numeric_ph < 0.0 or numeric_ph > 14.0:
                     raise DataValidationError("pH Value is invalid")
+            chemistry_ranges = {
+                "free_chlorine": (0.0, None),
+                "total_chlorine": (0.0, None),
+                "total_alkalinity": (0.0, None),
+                "water_temperature": (-50.0, 220.0),
+                "calcium_hardness": (0.0, None),
+            }
+            for field_name, (minimum_value, maximum_value) in chemistry_ranges.items():
+                field_value = record.get(field_name)
+                if field_value in ("", None):
+                    continue
+                if not isinstance(field_value, str):
+                    raise DataValidationError(f"{field_name} must be numeric")
+                try:
+                    numeric_value = float(field_value)
+                except ValueError as error:
+                    raise DataValidationError(f"{field_name} must be numeric") from error
+                if not math.isfinite(numeric_value):
+                    raise DataValidationError(f"{field_name} must be numeric")
+                if numeric_value < minimum_value:
+                    raise DataValidationError(f"{field_name} is below the allowed range")
+                if maximum_value is not None and numeric_value > maximum_value:
+                    raise DataValidationError(f"{field_name} is above the allowed range")
         elif entity_name == "users":
             self._require_text(record, "username")
             self._require_text(record, "password_hash")
