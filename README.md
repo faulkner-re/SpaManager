@@ -1,27 +1,157 @@
 # Goobs Spa Manager
 
-Multi-Use Platform for Spa, Hot Tub, and Water Fountain Businesses.
+JSON-backed CRM for spa, hot-tub, and water-fountain businesses.
 
-## Features
+## Current implementation
 
-- Customer Relationship Management (CRM)
-- Appointment Scheduling
-- Service Tracking
-- Invoicing and Payments
-- Reporting and Analytics
-- Property Management
-- Visit Management
+- First-administrator setup and password-based login
+- Customer, property, hot-tub, and visit management
+- Separate one-file-per-record JSON storage
+- Atomic JSON writes and encrypted gate/lockbox codes
+- Phone-first visit entry with previous-visit prefill
+- Dashboard summaries and service prices from `sku.ini`
 
-### Installation
+The domain remains separate:
+`Customer -> Property -> Hot Tub -> Visit`.
 
-1. Clone the repository: `git clone https://github.com/FaulknerReliabilityEngineering/SpaManager.git`
-2. Navigate to the project directory: `cd SpaManager`
-3. Install dependencies: `pip install -r requirements.txt`
-4. Run the application: `python app.py`
+## Requirements
 
-Build it around four linked records: Customer → Property → Hot Tub → Visit. Keep them separate, because one customer may have two properties, and a tub can change owners when a house sells.
+- Python 3.10 or newer
+- `cryptography`
 
-Make the visit screen phone-first. She'll be using it with wet hands, so use big buttons and prefill from the last visit.
+## Windows setup
 
-Treat gate codes as sensitive: require logins and encrypt them. Let Square or Stripe hold all card data.
-Keep a timestamped history of readings and chemicals. It's your evidence if a customer disputes damage or water quality.
+From PowerShell in the SpaManager repository directory:
+
+```powershell
+py -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
+python -m pip install -r requirements.txt
+python app.py
+```
+
+If PowerShell blocks virtual environment activation, allow scripts for the
+current user and retry:
+
+```powershell
+Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned
+.\.venv\Scripts\Activate.ps1
+```
+
+## Linux setup
+
+From a terminal in the SpaManager repository directory:
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install --upgrade pip
+python -m pip install -r requirements.txt
+python app.py
+```
+
+On minimal Linux installations, install the Python venv package with your
+distribution package manager if `python3 -m venv` reports it is missing.
+
+## Run locally
+
+After activating the virtual environment:
+
+```text
+python app.py
+```
+
+Open `http://127.0.0.1:8080/setup`. On a fresh data directory, create the first
+administrator from the setup screen.
+
+The `config.ini` file controls host, port, session lifetime, and the JSON data
+directory. Environment variables can override those settings:
+
+- `SPAMANAGER_HOST`
+- `SPAMANAGER_PORT`
+- `SPAMANAGER_DATA_DIRECTORY`
+- `SPAMANAGER_SESSION_MINUTES`
+- `SPAMANAGER_DATA_KEY`
+
+`SPAMANAGER_DATA_KEY` must be a valid Fernet key. When it is absent, SpaManager
+creates `data/.secret-key` automatically. Back up this key together with the
+data directory. Losing it makes encrypted gate and lockbox codes unreadable.
+
+## JSON storage
+
+Each record is stored in its own file:
+
+```text
+data/
+  customers/<uuid>.json
+  properties/<uuid>.json
+  hot_tubs/<uuid>.json
+  visits/<uuid>.json
+  users/<uuid>.json
+```
+
+These files are intentionally human-readable. Validate JSON syntax and required
+relationships before editing files manually. Atomic writes prevent partial
+records, and child records block deletion of a referenced parent.
+
+Visit records retain customer, property, and hot-tub IDs at visit creation.
+Changing property ownership therefore does not erase historical visit context.
+
+## Linux systemd service
+
+The example unit is at `example_data/spa-manager.service`. It assumes the
+application is deployed at `/opt/spamanager` and runs as a Linux user named
+`spamanager`.
+
+Create the service account and deployment directory, copy the application, and
+install the unit:
+
+```bash
+sudo useradd --system --home /opt/spamanager --shell /usr/sbin/nologin spamanager
+sudo mkdir -p /opt/spamanager
+sudo cp -a . /opt/spamanager/
+sudo chown -R spamanager:spamanager /opt/spamanager
+sudo cp example_data/spa-manager.service /etc/systemd/system/spa-manager.service
+sudo systemctl daemon-reload
+sudo systemctl enable --now spa-manager
+sudo systemctl status spa-manager
+```
+
+Before starting the service, create `/opt/spamanager/.env` from
+`example_data/example_env`, set a valid `SPAMANAGER_DATA_KEY`, and restrict
+file permissions:
+
+```bash
+sudo cp example_data/example_env /opt/spamanager/.env
+sudo chown spamanager:spamanager /opt/spamanager/.env
+sudo chmod 600 /opt/spamanager/.env
+```
+
+Generate a Fernet key:
+
+```bash
+/opt/spamanager/.venv/bin/python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+```
+
+Put the generated key in `SPAMANAGER_DATA_KEY` inside `/opt/spamanager/.env`.
+The service reads environment variables with `EnvironmentFile=/opt/spamanager/.env`.
+
+## Sensitive data
+
+- Passwords are PBKDF2-SHA256 hashes.
+- Gate and lockbox codes are encrypted before JSON storage.
+- Sensitive values are omitted from logs and list views.
+- Payment-card data is not stored locally.
+
+## Release metadata
+
+The repository tracks the application version and last push date in
+`release.ini`.
+
+## Validation
+
+```powershell
+python -m compileall app.py spamanager_app.py spamanager_security.py spamanager_storage.py blueprints
+python -m unittest discover -s tests -v
+```

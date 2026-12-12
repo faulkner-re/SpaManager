@@ -1,0 +1,167 @@
+"""Security helpers for authentication and sensitive JSON fields."""
+
+from __future__ import annotations
+
+import hashlib
+import os
+import secrets
+import time
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Optional
+
+from cryptography.fernet import Fernet, InvalidToken
+
+
+PASSWORD_ITERATIONS = 600_000
+SALT_BYTES = 16
+SESSION_BYTES = 32
+ENCRYPTED_VALUE_PREFIX = "encrypted:v1:"
+
+
+@dataclass(frozen=True)
+class SecretManager:
+    """Encrypt and decrypt sensitive property fields."""
+
+    fernet: Fernet
+
+    @classmethod
+    def create(cls, key_file: Path, environment_key: Optional[str] = None) -> "SecretManager":
+        """Create a secret manager from an environment key or a local key file.
+
+        Args:
+            key_file: Path used to persist a generated Fernet key.
+            environment_key: Optional environment-provided Fernet key.
+
+        Returns:
+            Initialized secret manager.
+        """
+        key_text = environment_key
+        if key_text:
+            key = key_text.encode("utf-8")
+        elif key_file.exists():
+            key = key_file.read_bytes().strip()
+        else:
+            key_file.parent.mkdir(parents=True, exist_ok=True)
+            key = Fernet.generate_key()
+            key_file.write_bytes(key)
+            os.chmod(key_file, 0o600)
+
+        try:
+            fernet = Fernet(key)
+        except (TypeError, ValueError) as error:
+            raise ValueError("SPAMANAGER_DATA_KEY must be a valid Fernet key") from error
+        return cls(fernet=fernet)
+
+    def encrypt(self, value: str) -> str:
+        """Encrypt a sensitive text value."""
+        if not value:
+            return ""
+        if value.startswith(ENCRYPTED_VALUE_PREFIX):
+            return value
+        return ENCRYPTED_VALUE_PREFIX + self.fernet.encrypt(value.encode("utf-8")).decode("ascii")
+
+    def decrypt(self, value: str) -> str:
+        """Decrypt a sensitive text value."""
+        if not value:
+            return ""
+        if not value.startswith(ENCRYPTED_VALUE_PREFIX):
+            raise ValueError("Sensitive field is not encrypted")
+        encrypted_value = value[len(ENCRYPTED_VALUE_PREFIX):].encode("ascii")
+        try:
+            return self.fernet.decrypt(encrypted_value).decode("utf-8")
+        except InvalidToken as error:
+            raise ValueError("Could not decrypt sensitive field") from error
+
+
+def hash_password(password: str) -> str:
+    """Hash a password with PBKDF2-SHA256.
+
+    Args:
+        password: Plain-text password supplied during login or setup.
+
+    Returns:
+        Encoded password hash safe for JSON storage.
+    """
+    salt = secrets.token_hex(SALT_BYTES)
+    derived_key = hashlib.pbkdf2_hmac(
+        "sha256",
+        password.encode("utf-8"),
+        salt.encode("ascii"),
+        PASSWORD_ITERATIONS,
+    )
+    return f"pbkdf2_sha256${PASSWORD_ITERATIONS}${salt}${derived_key.hex()}"
+
+
+def verify_password(password: str, encoded_hash: str) -> bool:
+    """Verify a password against an encoded PBKDF2-SHA256 hash."""
+    try:
+        algorithm, iterations_text, salt, expected_hash = encoded_hash.split("$", 3)
+        iterations = int(iterations_text)
+        if algorithm != "pbkdf2_sha256":
+            return False
+        actual_hash = hashlib.pbkdf2_hmac(
+            "sha256",
+            password.encode("utf-8"),
+            salt.encode("ascii"),
+            iterations,
+        ).hex()
+        return secrets.compare_digest(actual_hash, expected_hash)
+    except (ValueError, AttributeError):
+        return False
+
+
+@dataclass
+class Session:
+    """In-memory authenticated browser session."""
+
+    username: str
+    csrf_token: str
+    expires_at: float
+
+
+class SessionStore:
+    """Store browser sessions in memory with bounded cleanup."""
+
+    def __init__(self, lifetime_seconds: int = 28_800) -> None:
+        self._lifetime_seconds = lifetime_seconds
+        self._sessions: dict[str, Session] = {}
+
+    def create(self, username: str) -> tuple[str, str]:
+        """Create a session and return its token and CSRF token."""
+        self._remove_expired()
+        token = secrets.token_urlsafe(SESSION_BYTES)
+        csrf_token = secrets.token_urlsafe(SESSION_BYTES)
+        self._sessions[token] = Session(
+            username=username,
+            csrf_token=csrf_token,
+            expires_at=time.time() + self._lifetime_seconds,
+        )
+        return token, csrf_token
+
+    def get(self, token: str) -> Optional[Session]:
+        """Return a live session for a token."""
+        if not token:
+            return None
+        session = self._sessions.get(token)
+        if session is None:
+            return None
+        if session.expires_at < time.time():
+            self._sessions.pop(token, None)
+            return None
+        return session
+
+    def delete(self, token: str) -> None:
+        """Delete a session."""
+        self._sessions.pop(token, None)
+
+    def _remove_expired(self) -> None:
+        """Remove expired sessions."""
+        now = time.time()
+        expired_tokens = [
+            token
+            for token, session in self._sessions.items()
+            if session.expires_at < now
+        ]
+        for token in expired_tokens:
+            self._sessions.pop(token, None)
