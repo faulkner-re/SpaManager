@@ -26,6 +26,7 @@ from spamanager_storage import (
 APP_ROOT = Path(__file__).resolve().parent
 TEMPLATES_DIRECTORY = APP_ROOT / "templates"
 STATIC_DIRECTORY = APP_ROOT / "static"
+NOTE_MAX_LENGTH = 512
 REFERRAL_SOURCES = (
     "Cold Call",
     "Paper Ad",
@@ -1566,7 +1567,8 @@ def _text_area(name: str, label: str, value: str) -> str:
     """Render a labeled text area."""
     return (
         f"<label>{html.escape(label)}"
-        f"<textarea name=\"{html.escape(name)}\" rows=\"5\">"
+        f"<textarea name=\"{html.escape(name)}\" rows=\"5\" "
+        f"maxlength=\"{NOTE_MAX_LENGTH}\">"
         f"{html.escape(value)}</textarea></label>"
     )
 

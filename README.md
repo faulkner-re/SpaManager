@@ -23,6 +23,7 @@ JSON-backed CRM for spa, hot-tub, and water-fountain businesses.
 - Hot Tub forms show read-only customer context for the selected property
 - Hot Tub cover dimensions use Width, Height, and Depth in inches
 - Hot Tub primary sanitizer dropdown and secondary sanitizer checkboxes
+- Note fields support at most 512 characters
 - Structured property address fields: Street Address, Street Address 2, City, State, and ZIP
 
 The domain remains separate:

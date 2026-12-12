@@ -17,6 +17,7 @@ from spamanager_security import SecretManager
 
 
 SCHEMA_VERSION = 1
+NOTE_MAX_LENGTH = 512
 REFERRAL_SOURCES = frozenset(
     {
         "Cold Call",
@@ -311,6 +312,26 @@ class JsonRepository:
         record: dict[str, object],
     ) -> None:
         """Validate required fields for an entity."""
+        note_fields = {
+            "customers": ("notes",),
+            "properties": ("notes", "pets_note", "water_access_note", "power_access_note"),
+            "hot_tubs": ("notes",),
+            "visits": (
+                "water_readings",
+                "chemical_notes",
+                "work_notes",
+                "task_checklist",
+            ),
+        }.get(entity_name, ())
+        for note_field in note_fields:
+            note_value = record.get(note_field)
+            if note_value not in ("", None):
+                if not isinstance(note_value, str):
+                    raise DataValidationError(f"{note_field} must be text")
+                if len(note_value) > NOTE_MAX_LENGTH:
+                    raise DataValidationError(
+                        f"{note_field} must be 512 characters or fewer"
+                    )
         if entity_name == "customers":
             self._require_text(record, "first_name")
             if not record.pop("_legacy_customer_format", False):
