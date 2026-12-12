@@ -21,6 +21,8 @@ JSON-backed CRM for spa, hot-tub, and water-fountain businesses.
 - Customer Lead Status dropdown
 - Preferred Contact Method dropdown with Text as the default
 - Customer, Property, Hot Tub, and Visit lists include read-only View pages
+- Properties support a Site Nickname
+- Hot Tubs support a Tub Nickname
 - Hot Tub forms show read-only customer context for the selected property
 - Hot Tub cover dimensions use Width, Height, and Depth in inches
 - Hot Tub primary sanitizer dropdown and secondary sanitizer checkboxes

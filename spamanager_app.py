@@ -619,7 +619,7 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
             ]
         rows = "".join(
             "<tr>"
-            f"<td>{html.escape(_property_display_address(prop))}</td>"
+            f"<td>{html.escape(_property_display_name(prop))}</td>"
             f"<td>{html.escape(str(prop.get('parking', '')))}</td>"
             f"<td><a class=\"button secondary\" href=\"/properties/{html.escape(str(prop['id']))}\">View</a>"
             f"<a class=\"button secondary\" href=\"/properties/{html.escape(str(prop['id']))}/edit\">Edit</a>"
@@ -654,12 +654,12 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
         ]
         hot_tub_links = "".join(
             f"<a class=\"button secondary\" href=\"/hot-tubs/{html.escape(str(tub['id']))}\">"
-            f"{html.escape(str(tub.get('make', '')))} "
-            f"{html.escape(str(tub.get('model', '')))}</a>"
+            f"{html.escape(_hot_tub_display_name(tub))}</a>"
             for tub in hot_tubs
         )
         fields = (
             ("Customer", customer_name),
+            ("Site Nickname", str(record.get("site_nickname", ""))),
             ("Street Address", str(record.get("street_address", record.get("service_address", "")))),
             ("Street Address 2", str(record.get("street_address_2", ""))),
             ("City", str(record.get("city", ""))),
@@ -736,6 +736,7 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
             f"{_csrf_field(self._session())}"
             f"<input type=\"hidden\" name=\"id\" value=\"{html.escape(str(record.get('id', '')))}\">"
             f"<label>Customer<select name=\"customer_id\" required>{options}</select></label>"
+            f"{_text_field('site_nickname', 'Site Nickname', str(record.get('site_nickname', '')))}"
             f"{_text_field('street_address', 'Street Address', str(record.get('street_address', record.get('service_address', ''))), True)}"
             f"{_text_field('street_address_2', 'Street Address 2', str(record.get('street_address_2', '')))}"
             f"{_text_field('city', 'City', str(record.get('city', '')), True)}"
@@ -784,6 +785,7 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
             return
         fields = {
             "customer_id": _first(form, "customer_id").strip(),
+            "site_nickname": _first(form, "site_nickname").strip(),
             "street_address": street_address,
             "street_address_2": street_address_2,
             "city": city,
@@ -826,7 +828,7 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
             hot_tubs = [tub for tub in hot_tubs if str(tub.get("property_id")) == property_id]
         rows = "".join(
             "<tr>"
-            f"<td>{html.escape(str(tub.get('make', '')))}</td>"
+            f"<td>{html.escape(_hot_tub_display_name(tub))}</td>"
             f"<td>{html.escape(str(tub.get('model', '')))}</td>"
             f"<td>{html.escape(str(tub.get('serial_number', '')))}</td>"
             f"<td><a class=\"button secondary\" href=\"/hot-tubs/{html.escape(str(tub['id']))}\">View</a>"
@@ -868,6 +870,7 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
         fields = (
             ("Property", property_name),
             ("Customer", customer_name),
+            ("Tub Nickname", str(record.get("tub_nickname", ""))),
             ("Make", str(record.get("make", ""))),
             ("Model", str(record.get("model", ""))),
             ("Serial Number", str(record.get("serial_number", ""))),
@@ -969,6 +972,7 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
             f"{_csrf_field(self._session())}"
             f"<input type=\"hidden\" name=\"id\" value=\"{html.escape(str(record.get('id', '')))}\">"
             f"<label>Property<select id=\"hot-tub-property\" name=\"property_id\" required>{options}</select></label>"
+            f"{_text_field('tub_nickname', 'Tub Nickname', str(record.get('tub_nickname', '')))}"
             f"{_text_field('make', 'Make', str(record.get('make', '')))}"
             f"{_text_field('model', 'Model', str(record.get('model', '')))}"
             f"{_text_field('serial_number', 'Serial number', str(record.get('serial_number', '')))}"
@@ -1032,6 +1036,7 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
             return
         fields = {
             "property_id": _first(form, "property_id").strip(),
+            "tub_nickname": _first(form, "tub_nickname").strip(),
             "make": _first(form, "make").strip(),
             "model": _first(form, "model").strip(),
             "serial_number": _first(form, "serial_number").strip(),
@@ -1694,10 +1699,12 @@ def _customer_context_card(
 
 def _property_display_address(prop: dict[str, object]) -> str:
     """Return a concise property address for lists and selectors."""
+    site_nickname = str(prop.get("site_nickname", "")).strip()
     street_address = str(prop.get("street_address", "")).strip()
     city = str(prop.get("city", "")).strip()
     state = str(prop.get("state", "")).strip()
     zip_code = str(prop.get("zip_code", "")).strip()
+    address = ""
     if street_address:
         address_parts = [street_address]
         city_state_zip = " ".join(
@@ -1707,8 +1714,36 @@ def _property_display_address(prop: dict[str, object]) -> str:
         )
         if city_state_zip:
             address_parts.append(city_state_zip)
-        return ", ".join(address_parts)
-    return str(prop.get("service_address", "")).strip()
+        address = ", ".join(address_parts)
+    else:
+        address = str(prop.get("service_address", "")).strip()
+    if site_nickname:
+        return f"{site_nickname} — {address}" if address else site_nickname
+    return address
+
+
+def _property_display_name(prop: dict[str, object]) -> str:
+    """Return a property nickname or address fallback."""
+    site_nickname = str(prop.get("site_nickname", "")).strip()
+    if site_nickname:
+        return site_nickname
+    return _property_display_address(prop)
+
+
+def _hot_tub_display_name(tub: dict[str, object]) -> str:
+    """Return a hot-tub nickname or make/model fallback."""
+    tub_nickname = str(tub.get("tub_nickname", "")).strip()
+    if tub_nickname:
+        return tub_nickname
+    make_model = " ".join(
+        part
+        for part in (
+            str(tub.get("make", "")).strip(),
+            str(tub.get("model", "")).strip(),
+        )
+        if part
+    )
+    return make_model or "Hot Tub"
 
 
 def _full_property_address(

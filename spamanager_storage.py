@@ -362,6 +362,9 @@ class JsonRepository:
                     raise DataValidationError("Start Date is invalid")
         elif entity_name == "properties":
             self._require_text(record, "customer_id")
+            site_nickname = record.get("site_nickname")
+            if site_nickname is not None and not isinstance(site_nickname, str):
+                raise DataValidationError("Site Nickname must be text")
             visit_frequency = record.get("visit_frequency")
             if visit_frequency not in ("", None) and visit_frequency not in VISIT_FREQUENCIES:
                 raise DataValidationError("Visit Frequency is invalid")
@@ -391,6 +394,9 @@ class JsonRepository:
                         raise DataValidationError(f"{note_name} must be 120 characters or fewer")
         elif entity_name == "hot_tubs":
             self._require_text(record, "property_id")
+            tub_nickname = record.get("tub_nickname")
+            if tub_nickname is not None and not isinstance(tub_nickname, str):
+                raise DataValidationError("Tub Nickname must be text")
             primary_sanitizer = record.get("primary_sanitizer_type")
             if primary_sanitizer not in ("", None) and primary_sanitizer not in PRIMARY_SANITIZER_TYPES:
                 raise DataValidationError("Primary Sanitizer Type is invalid")
@@ -616,6 +622,7 @@ def _normalize_customer_record(record: dict[str, object]) -> dict[str, object]:
 def _normalize_hot_tub_record(record: dict[str, object]) -> dict[str, object]:
     """Normalize legacy hot-tub cover size fields."""
     normalized = deepcopy(record)
+    normalized["tub_nickname"] = str(normalized.get("tub_nickname", "")).strip()
     normalized["primary_sanitizer_type"] = str(
         normalized.get("primary_sanitizer_type")
         or normalized.get("sanitizer_type")
@@ -641,6 +648,7 @@ def _normalize_hot_tub_record(record: dict[str, object]) -> dict[str, object]:
 def _normalize_property_record(record: dict[str, object]) -> dict[str, object]:
     """Normalize legacy property access fields in memory."""
     normalized = deepcopy(record)
+    normalized["site_nickname"] = str(normalized.get("site_nickname", "")).strip()
     has_structured_address = "street_address" in normalized
     if not has_structured_address:
         normalized["_legacy_property_format"] = True
