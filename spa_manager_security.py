@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """Security helpers for authentication and sensitive JSON fields."""
 
 from __future__ import annotations

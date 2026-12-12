@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """HTTP application for the SpaManager MVP."""
 
 from __future__ import annotations
@@ -21,7 +22,6 @@ from spa_manager_storage import (
     DataValidationError,
     JsonRepository,
 )
-
 
 APP_ROOT = Path(__file__).resolve().parent
 TEMPLATES_DIRECTORY = APP_ROOT / "templates"

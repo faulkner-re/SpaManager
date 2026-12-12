@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """JSON file storage for SpaManager records."""
 
 from __future__ import annotations
@@ -14,7 +15,6 @@ from pathlib import Path
 from typing import Iterator, Optional
 
 from spa_manager_security import SecretManager
-
 
 SCHEMA_VERSION = 1
 NOTE_MAX_LENGTH = 512
