@@ -19,49 +19,9 @@ Multi-Use Platform for Spa, Hot Tub, and Water Fountain Businesses.
 3. Install dependencies: `pip install -r requirements.txt`
 4. Run the application: `python app.py`
 
-### User Requirements
+Build it around four linked records: Customer → Property → Hot Tub → Visit. Keep them separate, because one customer may have two properties, and a tub can change owners when a house sells.
 
-- Login Page
-- Dashboard
-  - Today’s Appointments
-  - Upcoming Appointments
+Make the visit screen phone-first. She'll be using it with wet hands, so use big buttons and prefill from the last visit.
 
-- Customer Management
-  - Name
-  - Phone
-  - Email
-  - Preferred Contact Method
-  - Status
-  - Referral Source
-  - Start Date
-  - Notes
-
-- Property Management
-  - Service Address
-  - Gate Code/Lockbox Code
-  - Pets
-  - Parking
-  - Notes
-  - Water Access
-  - Power Access
-
-- Hot Tub Management
-  - Make
-  - Model
-  - Serial Number
-  - Year
-  - Gallons
-  - Notes
-  - Sanitizer Type
-  - Cover Size
-  - Warranty Details
-
-- Visit Management
-  - Date
-  - Time
-  - Status
-  - Water Readings
-  - Chemical Notes
-  - Worknotes
-
-- Inventory Module (Coming Soon)
+Treat gate codes as sensitive: require logins and encrypt them. Let Square or Stripe hold all card data.
+Keep a timestamped history of readings and chemicals. It's your evidence if a customer disputes damage or water quality.
