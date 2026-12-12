@@ -222,6 +222,7 @@ class JsonRepositoryTests(unittest.TestCase):
             "properties",
             {
                 "customer_id": customer["id"],
+                "site_nickname": "The Back Yard",
                 "street_address": "123 Water Way",
                 "street_address_2": "Suite 4",
                 "city": "Issaquah",
@@ -231,6 +232,7 @@ class JsonRepositoryTests(unittest.TestCase):
         )
         loaded = self.repository.get_record("properties", str(prop["id"]))
         self.assertEqual(loaded["street_address"], "123 Water Way")
+        self.assertEqual(loaded["site_nickname"], "The Back Yard")
         self.assertEqual(loaded["street_address_2"], "Suite 4")
         self.assertEqual(loaded["city"], "Issaquah")
         self.assertEqual(loaded["state"], "WA")
@@ -441,6 +443,7 @@ class JsonRepositoryTests(unittest.TestCase):
             "hot_tubs",
             {
                 "property_id": prop["id"],
+                "tub_nickname": "Main Spa",
                 "cover_width_inches": "84",
                 "cover_height_inches": "84",
                 "cover_depth_inches": "34.5",
@@ -448,6 +451,7 @@ class JsonRepositoryTests(unittest.TestCase):
         )
         loaded = self.repository.get_record("hot_tubs", str(hot_tub["id"]))
         self.assertEqual(loaded["cover_width_inches"], "84")
+        self.assertEqual(loaded["tub_nickname"], "Main Spa")
         self.assertEqual(loaded["cover_height_inches"], "84")
         self.assertEqual(loaded["cover_depth_inches"], "34.5")
 
