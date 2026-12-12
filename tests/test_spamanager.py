@@ -87,6 +87,7 @@ class JsonRepositoryTests(unittest.TestCase):
                 "hot_tub_id": hot_tub["id"],
                 "date": "2026-12-12",
                 "timestamp": "2026-12-12T13:00:00+00:00",
+                "ph_value": "7.4",
                 "water_readings": "pH 7.4",
                 "chemical_notes": "Added chlorine",
                 "work_notes": "Cleaned filter",
@@ -265,6 +266,19 @@ class JsonRepositoryTests(unittest.TestCase):
                     "hot_tub_id": hot_tub["id"],
                     "date": "2026-12-12",
                     "time": "25:00",
+                    "ph_value": "14.5",
+                },
+            )
+        with self.assertRaises(DataValidationError):
+            self.repository.create_record(
+                "visits",
+                {
+                    "customer_id": customer["id"],
+                    "property_id": prop["id"],
+                    "hot_tub_id": hot_tub["id"],
+                    "date": "2026-12-12",
+                    "time": "12:00",
+                    "ph_value": "14.5",
                 },
             )
 

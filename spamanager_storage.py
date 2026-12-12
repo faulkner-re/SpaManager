@@ -286,6 +286,16 @@ class JsonRepository:
                     visit_time,
                 ):
                     raise DataValidationError("Visit Time is invalid")
+            ph_value = record.get("ph_value")
+            if ph_value not in ("", None):
+                if not isinstance(ph_value, str):
+                    raise DataValidationError("pH Value is invalid")
+                try:
+                    numeric_ph = float(ph_value)
+                except ValueError as error:
+                    raise DataValidationError("pH Value is invalid") from error
+                if numeric_ph < 0.0 or numeric_ph > 14.0:
+                    raise DataValidationError("pH Value is invalid")
         elif entity_name == "users":
             self._require_text(record, "username")
             self._require_text(record, "password_hash")

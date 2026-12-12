@@ -722,6 +722,7 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
                     "date": _today_string(),
                     "time": _now_time_string(),
                     "status": "Scheduled",
+                    "ph_value": previous_visit.get("ph_value", ""),
                     "water_readings": previous_visit.get("water_readings", ""),
                     "chemical_notes": previous_visit.get("chemical_notes", ""),
                     "work_notes": "",
@@ -746,6 +747,7 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
             f"{_date_field('date', 'Date', str(record.get('date', _today_string())), True)}"
             f"{_time_field('time', 'Time', str(record.get('time', _now_time_string())), True)}"
             f"<label>Status<select name=\"status\">{status_options}</select></label>"
+            f"{_number_field('ph_value', 'pH Value', str(record.get('ph_value', '')), '0', '14', '0.1')}"
             f"{_text_area('water_readings', 'Water readings', str(record.get('water_readings', '')))}"
             f"{_text_area('chemical_notes', 'Chemical notes', str(record.get('chemical_notes', '')))}"
             f"{_text_area('work_notes', 'Work notes', str(record.get('work_notes', '')))}"
@@ -777,6 +779,10 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
         if not _is_valid_time(time_value):
             self._send_error_page("Visit Time must use a valid time.")
             return
+        ph_value = _first(form, "ph_value").strip()
+        if ph_value and not _is_valid_ph_value(ph_value):
+            self._send_error_page("pH Value must be between 0.0 and 14.0.")
+            return
         fields = {
             "hot_tub_id": hot_tub_id,
             "property_id": property_id,
@@ -784,6 +790,7 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
             "date": date_value,
             "time": time_value,
             "status": _first(form, "status").strip(),
+            "ph_value": ph_value,
             "water_readings": _first(form, "water_readings").strip(),
             "chemical_notes": _first(form, "chemical_notes").strip(),
             "work_notes": _first(form, "work_notes").strip(),
@@ -1116,6 +1123,23 @@ def _time_field(
     )
 
 
+def _number_field(
+    name: str,
+    label: str,
+    value: str,
+    minimum: str,
+    maximum: str,
+    step: str,
+) -> str:
+    """Render a numeric input with inclusive browser limits."""
+    return (
+        f"<label>{html.escape(label)}"
+        f"<input type=\"number\" name=\"{html.escape(name)}\" "
+        f"value=\"{html.escape(value)}\" min=\"{html.escape(minimum)}\" "
+        f"max=\"{html.escape(maximum)}\" step=\"{html.escape(step)}\"></label>"
+    )
+
+
 def _customer_display_name(customer: dict[str, object]) -> str:
     """Return a customer display name with legacy JSON compatibility."""
     first_name = str(customer.get("first_name", "")).strip()
@@ -1153,6 +1177,15 @@ def _is_valid_time(time_value: str) -> bool:
     import re
 
     return re.fullmatch(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]", time_value) is not None
+
+
+def _is_valid_ph_value(ph_value: str) -> bool:
+    """Return whether a pH value is numeric and within 0.0 through 14.0."""
+    try:
+        numeric_value = float(ph_value)
+    except ValueError:
+        return False
+    return 0.0 <= numeric_value <= 14.0
 
 
 def _is_checked(value: object) -> bool:
