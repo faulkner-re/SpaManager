@@ -236,6 +236,8 @@ class JsonRepository:
             record = _normalize_customer_record(record)
         elif entity_name == "properties":
             record = _normalize_property_record(record)
+        elif entity_name == "hot_tubs":
+            record = _normalize_hot_tub_record(record)
         self._validate_record(entity_name, record)
         self._validate_relationships(entity_name, record)
         decrypted_record = self._decrypt_sensitive_fields(entity_name, record)
@@ -252,6 +254,8 @@ class JsonRepository:
         record_id = str(record["id"])
         self._validate_record(entity_name, record)
         stored_record = self._encrypt_sensitive_fields(entity_name, record)
+        if entity_name == "hot_tubs":
+            stored_record = _normalize_hot_tub_record(stored_record)
         record_path = self._record_path(entity_name, record_id)
         lock = self._get_directory_lock(entity_name)
         with lock:
@@ -351,6 +355,27 @@ class JsonRepository:
                         raise DataValidationError(f"{note_name} must be 120 characters or fewer")
         elif entity_name == "hot_tubs":
             self._require_text(record, "property_id")
+            for dimension_name in (
+                "cover_width_inches",
+                "cover_height_inches",
+                "cover_depth_inches",
+            ):
+                dimension_value = record.get(dimension_name)
+                if dimension_value not in ("", None):
+                    if not isinstance(dimension_value, str):
+                        raise DataValidationError(
+                            f"{dimension_name} must be an inch value"
+                        )
+                    try:
+                        numeric_dimension = float(dimension_value)
+                    except ValueError as error:
+                        raise DataValidationError(
+                            f"{dimension_name} must be an inch value"
+                        ) from error
+                    if numeric_dimension < 0.0:
+                        raise DataValidationError(
+                            f"{dimension_name} must be a positive inch value"
+                        )
         elif entity_name == "visits":
             self._require_text(record, "hot_tub_id")
             self._require_text(record, "property_id")
@@ -538,6 +563,18 @@ def _normalize_customer_record(record: dict[str, object]) -> dict[str, object]:
         or normalized.get("preferred_contact")
         or "Text"
     ).strip()
+    return normalized
+
+
+def _normalize_hot_tub_record(record: dict[str, object]) -> dict[str, object]:
+    """Normalize legacy hot-tub cover size fields."""
+    normalized = deepcopy(record)
+    for dimension_name in (
+        "cover_width_inches",
+        "cover_height_inches",
+        "cover_depth_inches",
+    ):
+        normalized[dimension_name] = str(normalized.get(dimension_name, "")).strip()
     return normalized
 
 
