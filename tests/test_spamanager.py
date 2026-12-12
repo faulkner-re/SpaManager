@@ -419,6 +419,51 @@ class JsonRepositoryTests(unittest.TestCase):
                 },
             )
 
+    def test_hot_tub_sanitizer_types_validation(self) -> None:
+        customer = self.repository.create_record(
+            "customers",
+            {"first_name": "Alex", "last_name": "Customer"},
+        )
+        prop = self.repository.create_record(
+            "properties",
+            {
+                "customer_id": customer["id"],
+                "street_address": "123 Water Way",
+                "city": "Issaquah",
+            },
+        )
+        hot_tub = self.repository.create_record(
+            "hot_tubs",
+            {
+                "property_id": prop["id"],
+                "primary_sanitizer_type": "Chlorine",
+                "secondary_sanitizers": ["UV-C Light", "Mineral System"],
+            },
+        )
+        loaded = self.repository.get_record("hot_tubs", str(hot_tub["id"]))
+        self.assertEqual(loaded["primary_sanitizer_type"], "Chlorine")
+        self.assertEqual(
+            loaded["secondary_sanitizers"],
+            ["UV-C Light", "Mineral System"],
+        )
+
+        with self.assertRaises(DataValidationError):
+            self.repository.create_record(
+                "hot_tubs",
+                {
+                    "property_id": prop["id"],
+                    "primary_sanitizer_type": "Other",
+                },
+            )
+        with self.assertRaises(DataValidationError):
+            self.repository.create_record(
+                "hot_tubs",
+                {
+                    "property_id": prop["id"],
+                    "secondary_sanitizers": ["Unknown"],
+                },
+            )
+
     def test_legacy_hot_tub_cover_size_is_readable(self) -> None:
         customer = self.repository.create_record(
             "customers",
@@ -438,6 +483,7 @@ class JsonRepositoryTests(unittest.TestCase):
             "schema_version": 1,
             "property_id": prop["id"],
             "cover_size": "84 x 84 x 34",
+            "sanitizer_type": "Bromine",
             "created_at": "2026-12-12T00:00:00+00:00",
             "updated_at": "2026-12-12T00:00:00+00:00",
         }
@@ -448,6 +494,7 @@ class JsonRepositoryTests(unittest.TestCase):
         loaded = self.repository.get_record("hot_tubs", "legacy-hot-tub")
         self.assertEqual(loaded["cover_size"], "84 x 84 x 34")
         self.assertEqual(loaded["cover_width_inches"], "")
+        self.assertEqual(loaded["primary_sanitizer_type"], "Bromine")
 
     def test_customer_lead_status_validation(self) -> None:
         with self.assertRaises(DataValidationError):
