@@ -742,20 +742,45 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
             self._send_error_page("Add a property before adding a hot tub.")
             return
         default_property = str(record.get("property_id") or _query_first(query, "property_id") or "")
+        if not default_property and properties:
+            default_property = str(properties[0].get("id", ""))
+        selected_property = next(
+            (
+                prop
+                for prop in properties
+                if str(prop.get("id")) == default_property
+            ),
+            None,
+        )
+        selected_customer = None
+        if selected_property is not None:
+            customer_id = str(selected_property.get("customer_id", ""))
+            selected_customer = self.application.repository.get_record(
+                "customers",
+                customer_id,
+            )
         options = "".join(
             "<option "
             f"value=\"{html.escape(str(prop['id']))}\""
-            f"{' selected' if str(prop['id']) == default_property else ''}>"
+            f"{' selected' if str(prop['id']) == default_property else ''}"
+            f" data-customer-name=\"{html.escape(_property_customer_name(self.application.repository, prop))}\""
+            f" data-customer-phone=\"{html.escape(_property_customer_field(self.application.repository, prop, 'phone'))}\""
+            f" data-customer-email=\"{html.escape(_property_customer_field(self.application.repository, prop, 'email'))}\""
+            f" data-customer-preferred=\"{html.escape(_property_customer_field(self.application.repository, prop, 'preferred_contact_method'))}\""
+            f" data-customer-lead-status=\"{html.escape(_property_customer_field(self.application.repository, prop, 'lead_status'))}\""
+            f" data-customer-billing=\"{html.escape(_property_customer_field(self.application.repository, prop, 'billing_preference'))}\""
+            ">"
             f"{html.escape(_property_display_address(prop))}</option>"
             for prop in properties
         )
         body = (
             "<div class=\"list-heading\"><h1>"
             f"{'Edit hot tub' if record_id else 'Add hot tub'}</h1></div>"
+            f"{_customer_context_card(selected_customer)}"
             "<form method=\"post\" action=\"/hot-tubs/save\" class=\"form-grid\">"
             f"{_csrf_field(self._session())}"
             f"<input type=\"hidden\" name=\"id\" value=\"{html.escape(str(record.get('id', '')))}\">"
-            f"<label>Property<select name=\"property_id\" required>{options}</select></label>"
+            f"<label>Property<select id=\"hot-tub-property\" name=\"property_id\" required>{options}</select></label>"
             f"{_text_field('make', 'Make', str(record.get('make', '')))}"
             f"{_text_field('model', 'Model', str(record.get('model', '')))}"
             f"{_text_field('serial_number', 'Serial number', str(record.get('serial_number', '')))}"
@@ -1284,6 +1309,75 @@ def _customer_display_name(customer: dict[str, object]) -> str:
     if first_name or last_name:
         return f"{first_name} {last_name}".strip()
     return str(customer.get("name", "")).strip()
+
+
+def _property_customer_name(
+    repository: JsonRepository,
+    prop: dict[str, object],
+) -> str:
+    """Return the customer name linked to a property."""
+    customer_id = str(prop.get("customer_id", "")).strip()
+    customer = repository.get_record("customers", customer_id)
+    if customer is None:
+        return "Not set"
+    name = _customer_display_name(customer)
+    return name or "Not set"
+
+
+def _property_customer_field(
+    repository: JsonRepository,
+    prop: dict[str, object],
+    field_name: str,
+) -> str:
+    """Return one display field for the customer linked to a property."""
+    customer_id = str(prop.get("customer_id", "")).strip()
+    customer = repository.get_record("customers", customer_id)
+    if customer is None:
+        return "Not set"
+    value = str(customer.get(field_name, "")).strip()
+    return value or "Not set"
+
+
+def _customer_context_card(
+    customer: dict[str, object] | None,
+) -> str:
+    """Render read-only customer context for a hot-tub form."""
+    if customer is None:
+        name = "Not set"
+        phone = "Not set"
+        email = "Not set"
+        preferred_contact = "Not set"
+        lead_status = "Not set"
+        billing_preference = "Not set"
+    else:
+        name = _customer_display_name(customer) or "Not set"
+        phone = str(customer.get("phone", "")).strip() or "Not set"
+        email = str(customer.get("email", "")).strip() or "Not set"
+        preferred_contact = str(
+            customer.get("preferred_contact_method")
+            or customer.get("preferred_contact")
+            or ""
+        ).strip() or "Not set"
+        lead_status = str(
+            customer.get("lead_status")
+            or customer.get("status")
+            or ""
+        ).strip() or "Not set"
+        billing_preference = str(
+            customer.get("billing_preference", "")
+        ).strip() or "Not set"
+    return (
+        "<section id=\"hot-tub-customer-context\" class=\"customer-context-card\">"
+        "<div class=\"customer-context-heading\"><h2>Customer Information</h2></div>"
+        "<dl>"
+        f"<div><dt>Name</dt><dd data-customer-field=\"name\">{html.escape(name)}</dd></div>"
+        f"<div><dt>Phone</dt><dd data-customer-field=\"phone\">{html.escape(phone)}</dd></div>"
+        f"<div><dt>Email</dt><dd data-customer-field=\"email\">{html.escape(email)}</dd></div>"
+        f"<div><dt>Preferred Contact</dt><dd data-customer-field=\"preferred\">{html.escape(preferred_contact)}</dd></div>"
+        f"<div><dt>Lead Status</dt><dd data-customer-field=\"lead-status\">{html.escape(lead_status)}</dd></div>"
+        f"<div><dt>Billing Preference</dt><dd data-customer-field=\"billing\">{html.escape(billing_preference)}</dd></div>"
+        "</dl></section>"
+    )
 
 
 def _property_display_address(prop: dict[str, object]) -> str:

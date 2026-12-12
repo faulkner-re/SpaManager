@@ -13,6 +13,8 @@ from cryptography.fernet import Fernet
 from spamanager_app import (
     ApplicationSettings,
     SpaManagerApplication,
+    _customer_context_card,
+    _property_customer_name,
     load_service_prices,
     make_server,
 )
@@ -173,6 +175,43 @@ class JsonRepositoryTests(unittest.TestCase):
         self.assertEqual(loaded["water_access_note"], "Spigot behind house")
         self.assertFalse(loaded["power_access"])
         self.assertEqual(loaded["power_access_note"], "")
+
+    def test_hot_tub_customer_context_card(self) -> None:
+        customer = self.repository.create_record(
+            "customers",
+            {
+                "first_name": "Alex",
+                "last_name": "Customer",
+                "phone": "(555) 010-1000",
+                "email": "alex@example.com",
+                "preferred_contact_method": "Text",
+                "lead_status": "Active Customer",
+                "billing_preference": "ACH",
+            },
+        )
+        prop = self.repository.create_record(
+            "properties",
+            {
+                "customer_id": customer["id"],
+                "street_address": "123 Water Way",
+                "city": "Issaquah",
+                "state": "WA",
+                "zip_code": "98027",
+            },
+        )
+
+        self.assertEqual(
+            _property_customer_name(self.repository, prop),
+            "Alex Customer",
+        )
+        context_card = _customer_context_card(customer)
+        self.assertIn("Customer Information", context_card)
+        self.assertIn("Alex Customer", context_card)
+        self.assertIn("(555) 010-1000", context_card)
+        self.assertIn("alex@example.com", context_card)
+        self.assertIn("Active Customer", context_card)
+        self.assertIn("ACH", context_card)
+        self.assertNotIn("<input", context_card)
 
     def test_property_address_fields(self) -> None:
         customer = self.repository.create_record(
