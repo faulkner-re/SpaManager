@@ -30,6 +30,8 @@ JSON-backed CRM for spa, hot-tub, and water-fountain businesses.
 - Visit records store FC, TC, TA, water temperature, and calcium hardness readings
 - Customer, Property, Hot Tub, and Visit lists include read-only View pages
 - Structured property address fields: Street Address, Street Address 2, City, State, and ZIP
+- Customer, hot-tub, and visit routes are organized into independent blueprints
+  with feature-owned templates under `templates/`
 
 The domain remains separate:
 `Customer -> Property -> Hot Tub -> Visit`.
