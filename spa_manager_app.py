@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import configparser
 import html
+import math
 import os
 import re
 import secrets
@@ -1110,6 +1111,11 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
             ("Time", str(record.get("time", ""))),
             ("Status", str(record.get("status", ""))),
             ("pH Value", str(record.get("ph_value", ""))),
+            ("Free Chlorine (FC)", str(record.get("free_chlorine", ""))),
+            ("Total Chlorine (TC)", str(record.get("total_chlorine", ""))),
+            ("Total Alkalinity (TA)", str(record.get("total_alkalinity", ""))),
+            ("Water Temperature (°F)", str(record.get("water_temperature", ""))),
+            ("Calcium Hardness (CH)", str(record.get("calcium_hardness", ""))),
             ("Water Readings", str(record.get("water_readings", ""))),
             ("Chemical Notes", str(record.get("chemical_notes", ""))),
             ("Work Notes", str(record.get("work_notes", ""))),
@@ -1168,6 +1174,11 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
                     "time": _now_time_string(),
                     "status": "Scheduled",
                     "ph_value": previous_visit.get("ph_value", ""),
+                    "free_chlorine": previous_visit.get("free_chlorine", ""),
+                    "total_chlorine": previous_visit.get("total_chlorine", ""),
+                    "total_alkalinity": previous_visit.get("total_alkalinity", ""),
+                    "water_temperature": previous_visit.get("water_temperature", ""),
+                    "calcium_hardness": previous_visit.get("calcium_hardness", ""),
                     "water_readings": previous_visit.get("water_readings", ""),
                     "chemical_notes": previous_visit.get("chemical_notes", ""),
                     "work_notes": "",
@@ -1193,6 +1204,11 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
             f"{_time_field('time', 'Time', str(record.get('time', _now_time_string())), True)}"
             f"<label>Status<select name=\"status\">{status_options}</select></label>"
             f"{_number_field('ph_value', 'pH Value', str(record.get('ph_value', '')), '0', '14', '0.1')}"
+            f"{_number_field('free_chlorine', 'Free Chlorine (FC) ppm', str(record.get('free_chlorine', '')), '0', '', '0.1')}"
+            f"{_number_field('total_chlorine', 'Total Chlorine (TC) ppm', str(record.get('total_chlorine', '')), '0', '', '0.1')}"
+            f"{_number_field('total_alkalinity', 'Total Alkalinity (TA) ppm', str(record.get('total_alkalinity', '')), '0', '', '1')}"
+            f"{_number_field('water_temperature', 'Water Temperature (°F)', str(record.get('water_temperature', '')), '-50', '220', '0.1')}"
+            f"{_number_field('calcium_hardness', 'Calcium Hardness (CH) ppm', str(record.get('calcium_hardness', '')), '0', '', '1')}"
             f"{_text_area('water_readings', 'Water readings', str(record.get('water_readings', '')))}"
             f"{_text_area('chemical_notes', 'Chemical notes', str(record.get('chemical_notes', '')))}"
             f"{_text_area('work_notes', 'Work notes', str(record.get('work_notes', '')))}"
@@ -1228,6 +1244,24 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
         if ph_value and not _is_valid_ph_value(ph_value):
             self._send_error_page("pH Value must be between 0.0 and 14.0.")
             return
+        chemistry_fields = {
+            "free_chlorine": _first(form, "free_chlorine").strip(),
+            "total_chlorine": _first(form, "total_chlorine").strip(),
+            "total_alkalinity": _first(form, "total_alkalinity").strip(),
+            "water_temperature": _first(form, "water_temperature").strip(),
+            "calcium_hardness": _first(form, "calcium_hardness").strip(),
+        }
+        for field_name, field_value in chemistry_fields.items():
+            if field_value and not _is_valid_numeric_reading(field_value):
+                field_label = {
+                    "free_chlorine": "Free Chlorine",
+                    "total_chlorine": "Total Chlorine",
+                    "total_alkalinity": "Total Alkalinity",
+                    "water_temperature": "Water Temperature",
+                    "calcium_hardness": "Calcium Hardness",
+                }[field_name]
+                self._send_error_page(f"{field_label} must be a valid number.")
+                return
         fields = {
             "hot_tub_id": hot_tub_id,
             "property_id": property_id,
@@ -1236,6 +1270,7 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
             "time": time_value,
             "status": _first(form, "status").strip(),
             "ph_value": ph_value,
+            **chemistry_fields,
             "water_readings": _first(form, "water_readings").strip(),
             "chemical_notes": _first(form, "chemical_notes").strip(),
             "work_notes": _first(form, "work_notes").strip(),
@@ -1803,6 +1838,15 @@ def _is_valid_positive_dimension(dimension_value: str) -> bool:
     except ValueError:
         return False
     return numeric_value >= 0.0
+
+
+def _is_valid_numeric_reading(reading: str) -> bool:
+    """Return whether a water chemistry reading is numeric."""
+    try:
+        numeric_value = float(reading)
+        return math.isfinite(numeric_value)
+    except ValueError:
+        return False
 
 
 def _is_valid_ph_value(ph_value: str) -> bool:
