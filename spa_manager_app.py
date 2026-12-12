@@ -12,12 +12,12 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from spamanager_security import (
+from spa_manager_security import (
     SessionStore,
     hash_password,
     verify_password,
 )
-from spamanager_storage import (
+from spa_manager_storage import (
     DataValidationError,
     JsonRepository,
 )
@@ -123,14 +123,14 @@ def load_settings() -> ApplicationSettings:
     parser = configparser.ConfigParser()
     parser.read(APP_ROOT / "config.ini", encoding="utf-8")
 
-    host = os.environ.get("SPAMANAGER_HOST", parser.get("server", "host", fallback="127.0.0.1"))
-    port_text = os.environ.get("SPAMANAGER_PORT", parser.get("server", "port", fallback="8080"))
+    host = os.environ.get("SPA_MANAGER_HOST", parser.get("server", "host", fallback="127.0.0.1"))
+    port_text = os.environ.get("SPA_MANAGER_PORT", parser.get("server", "port", fallback="8080"))
     data_directory_text = os.environ.get(
-        "SPAMANAGER_DATA_DIRECTORY",
+        "SPA_MANAGER_DATA_DIRECTORY",
         parser.get("storage", "data_directory", fallback="data"),
     )
     session_minutes_text = os.environ.get(
-        "SPAMANAGER_SESSION_MINUTES",
+        "SPA_MANAGER_SESSION_MINUTES",
         parser.get("security", "session_minutes", fallback="480"),
     )
 
@@ -138,7 +138,7 @@ def load_settings() -> ApplicationSettings:
         port = int(port_text)
         session_minutes = int(session_minutes_text)
     except ValueError as error:
-        raise ValueError("SPAMANAGER_PORT and SPAMANAGER_SESSION_MINUTES must be integers") from error
+        raise ValueError("SPA_MANAGER_PORT and SPA_MANAGER_SESSION_MINUTES must be integers") from error
     if port < 1 or port > 65535:
         raise ValueError("Server port must be between 1 and 65535")
     if session_minutes < 1:
@@ -351,7 +351,7 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
         self.send_response(HTTPStatus.SEE_OTHER)
         self.send_header(
             "Set-Cookie",
-            f"spamanager_session={token}; HttpOnly; SameSite=Lax; Path=/",
+            f"spa_manager_session={token}; HttpOnly; SameSite=Lax; Path=/",
         )
         self.send_header("Location", "/dashboard")
         self.end_headers()
@@ -363,7 +363,7 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
         self.send_response(HTTPStatus.SEE_OTHER)
         self.send_header(
             "Set-Cookie",
-            "spamanager_session=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0",
+            "spa_manager_session=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0",
         )
         self.send_header("Location", "/login")
         self.end_headers()
@@ -1303,7 +1303,7 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
         cookie_header = self.headers.get("Cookie", "")
         for cookie_part in cookie_header.split(";"):
             name, separator, value = cookie_part.strip().partition("=")
-            if separator and name == "spamanager_session":
+            if separator and name == "spa_manager_session":
                 return value
         return ""
 

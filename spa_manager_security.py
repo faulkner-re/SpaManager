@@ -50,7 +50,7 @@ class SecretManager:
         try:
             fernet = Fernet(key)
         except (TypeError, ValueError) as error:
-            raise ValueError("SPAMANAGER_DATA_KEY must be a valid Fernet key") from error
+            raise ValueError("SPA_MANAGER_DATA_KEY must be a valid Fernet key") from error
         return cls(fernet=fernet)
 
     def encrypt(self, value: str) -> str:
