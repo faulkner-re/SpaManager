@@ -49,19 +49,26 @@ class JsonRepositoryTests(unittest.TestCase):
     def test_relational_records_and_visit_history(self) -> None:
         customer = self.repository.create_record(
             "customers",
-            {"name": "Alex Customer", "phone": "555-0100"},
+            {
+                "first_name": "Alex",
+                "last_name": "Customer",
+                "phone": "555-0100",
+            },
         )
         second_customer = self.repository.create_record(
             "customers",
-            {"name": "Sam Customer", "phone": "555-0101"},
+            {
+                "first_name": "Sam",
+                "last_name": "Customer",
+                "phone": "555-0101",
+            },
         )
         prop = self.repository.create_record(
             "properties",
             {
                 "customer_id": customer["id"],
                 "service_address": "123 Water Way",
-                "gate_code": "Gate-123",
-                "lockbox_code": "Lock-456",
+                "access_code": "Gate-123",
             },
         )
         hot_tub = self.repository.create_record(
@@ -80,6 +87,7 @@ class JsonRepositoryTests(unittest.TestCase):
                 "hot_tub_id": hot_tub["id"],
                 "date": "2026-12-12",
                 "timestamp": "2026-12-12T13:00:00+00:00",
+                "ph_value": "7.4",
                 "water_readings": "pH 7.4",
                 "chemical_notes": "Added chlorine",
                 "work_notes": "Cleaned filter",
@@ -103,33 +111,56 @@ class JsonRepositoryTests(unittest.TestCase):
         self.assertEqual(str(visit["customer_id"]), str(customer["id"]))
         self.assertEqual(str(loaded_visit["customer_id"]), str(customer["id"]))
         self.assertEqual(str(loaded_property["customer_id"]), str(second_customer["id"]))
-        self.assertEqual(loaded_property["gate_code"], "Gate-123")
+        self.assertEqual(loaded_property["access_code"], "Gate-123")
 
     def test_sensitive_property_fields_are_encrypted_in_json(self) -> None:
         customer = self.repository.create_record(
             "customers",
-            {"name": "Alex Customer"},
+            {"first_name": "Alex", "last_name": "Customer"},
         )
         prop = self.repository.create_record(
             "properties",
             {
                 "customer_id": customer["id"],
                 "service_address": "123 Water Way",
-                "gate_code": "Gate-123",
-                "lockbox_code": "Lock-456",
+                "access_code": "Gate-123 / Lock-456",
             },
         )
         record_path = self.data_directory / "properties" / f"{prop['id']}.json"
         raw_record = json.loads(record_path.read_text(encoding="utf-8"))
 
-        self.assertNotIn("Gate-123", record_path.read_text(encoding="utf-8"))
-        self.assertNotIn("Lock-456", record_path.read_text(encoding="utf-8"))
-        self.assertTrue(raw_record["gate_code"].startswith("encrypted:v1:"))
-        self.assertTrue(raw_record["lockbox_code"].startswith("encrypted:v1:"))
+        self.assertNotIn("Gate-123 / Lock-456", record_path.read_text(encoding="utf-8"))
+        self.assertTrue(raw_record["access_code"].startswith("encrypted:v1:"))
 
         loaded = self.repository.get_record("properties", str(prop["id"]))
-        self.assertEqual(loaded["gate_code"], "Gate-123")
-        self.assertEqual(loaded["lockbox_code"], "Lock-456")
+        self.assertEqual(loaded["access_code"], "Gate-123 / Lock-456")
+
+    def test_property_checklist_fields_store_flags_and_notes(self) -> None:
+        customer = self.repository.create_record(
+            "customers",
+            {"first_name": "Alex", "last_name": "Customer"},
+        )
+        prop = self.repository.create_record(
+            "properties",
+            {
+                "customer_id": customer["id"],
+                "service_address": "123 Water Way",
+                "pets": True,
+                "pets_note": "Two small dogs",
+                "water_access": True,
+                "water_access_note": "Spigot behind house",
+                "power_access": False,
+                "power_access_note": "",
+            },
+        )
+
+        loaded = self.repository.get_record("properties", str(prop["id"]))
+        self.assertTrue(loaded["pets"])
+        self.assertEqual(loaded["pets_note"], "Two small dogs")
+        self.assertTrue(loaded["water_access"])
+        self.assertEqual(loaded["water_access_note"], "Spigot behind house")
+        self.assertFalse(loaded["power_access"])
+        self.assertEqual(loaded["power_access_note"], "")
 
     def test_malformed_json_is_reported(self) -> None:
         customer_directory = self.data_directory / "customers"
@@ -137,10 +168,124 @@ class JsonRepositoryTests(unittest.TestCase):
         with self.assertRaises(DataValidationError):
             self.repository.list_records("customers")
 
+    def test_customer_field_validation(self) -> None:
+        with self.assertRaises(DataValidationError):
+            self.repository.create_record(
+                "customers",
+                {"first_name": "Alex", "last_name": "", "phone": "555-0100"},
+            )
+        with self.assertRaises(DataValidationError):
+            self.repository.create_record(
+                "customers",
+                {
+                    "first_name": "Alex",
+                    "last_name": "Customer",
+                    "phone": "not-a-phone",
+                },
+            )
+        with self.assertRaises(DataValidationError):
+            self.repository.create_record(
+                "customers",
+                {
+                    "first_name": "Alex",
+                    "last_name": "Customer",
+                    "email": "invalid-email",
+                },
+            )
+        with self.assertRaises(DataValidationError):
+            self.repository.create_record(
+                "customers",
+                {
+                    "first_name": "Alex",
+                    "last_name": "Customer",
+                    "referral_source": "Unknown",
+                },
+            )
+
+        customer = self.repository.create_record(
+            "customers",
+            {
+                "first_name": "Alex",
+                "last_name": "Customer",
+                "phone": "(555) 010-1000",
+                "email": "alex@example.com",
+                "referral_source": "Facebook",
+                "start_date": "2026-12-12",
+            },
+        )
+        self.assertEqual(customer["first_name"], "Alex")
+        self.assertEqual(customer["last_name"], "Customer")
+
+    def test_legacy_customer_name_is_readable(self) -> None:
+        customer_directory = self.data_directory / "customers"
+        legacy_record = {
+            "id": "legacy-customer",
+            "schema_version": 1,
+            "name": "Mat",
+            "created_at": "2026-12-12T00:00:00+00:00",
+            "updated_at": "2026-12-12T00:00:00+00:00",
+        }
+        (customer_directory / "legacy-customer.json").write_text(
+            json.dumps(legacy_record),
+            encoding="utf-8",
+        )
+
+        customers = self.repository.list_records("customers")
+        legacy_customer = next(
+            customer
+            for customer in customers
+            if customer["id"] == "legacy-customer"
+        )
+        self.assertEqual(legacy_customer["first_name"], "Mat")
+
+    def test_visit_date_and_time_validation(self) -> None:
+        customer = self.repository.create_record(
+            "customers",
+            {"first_name": "Alex", "last_name": "Customer"},
+        )
+        prop = self.repository.create_record(
+            "properties",
+            {
+                "customer_id": customer["id"],
+                "service_address": "123 Water Way",
+            },
+        )
+        hot_tub = self.repository.create_record(
+            "hot_tubs",
+            {
+                "property_id": prop["id"],
+                "make": "Example",
+            },
+        )
+        with self.assertRaises(DataValidationError):
+            self.repository.create_record(
+                "visits",
+                {
+                    "customer_id": customer["id"],
+                    "property_id": prop["id"],
+                    "hot_tub_id": hot_tub["id"],
+                    "date": "2026-12-12",
+                    "time": "25:00",
+                    "ph_value": "14.5",
+                },
+            )
+        with self.assertRaises(DataValidationError):
+            self.repository.create_record(
+                "visits",
+                {
+                    "customer_id": customer["id"],
+                    "property_id": prop["id"],
+                    "hot_tub_id": hot_tub["id"],
+                    "date": "2026-12-12",
+                    "time": "12:00",
+                    "ph_value": "14.5",
+                },
+            )
+
     def test_delete_blocked_by_child_record(self) -> None:
         customer = self.repository.create_record(
             "customers",
-            {"name": "Alex Customer"},
+            {"first_name": "Alex", "last_name": "Customer"},
         )
         prop = self.repository.create_record(
             "properties",

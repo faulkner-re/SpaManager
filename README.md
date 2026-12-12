@@ -10,6 +10,12 @@ JSON-backed CRM for spa, hot-tub, and water-fountain businesses.
 - Atomic JSON writes and encrypted gate/lockbox codes
 - Phone-first visit entry with previous-visit prefill
 - Dashboard summaries and service prices from `sku.ini`
+- Customer names split into First Name and Last Name
+- Basic phone/email validation and referral-source dropdown
+- Native date-picker fields for Customer Start Date and Visit Date
+- Native time picker for Visit Time, defaulting new visits to the current local time
+- Numeric pH Value field on visits for future charting
+- Property checklist fields for Pets, Water Access, and Power Access with short notes
 
 The domain remains separate:
 `Customer -> Property -> Hot Tub -> Visit`.
