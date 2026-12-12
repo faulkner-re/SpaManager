@@ -290,12 +290,31 @@ class JsonRepositoryTests(unittest.TestCase):
                 "email": "alex@example.com",
                 "referral_source": "Facebook",
                 "billing_preference": "ACH",
+                "preferred_contact_method": "Email",
                 "start_date": "2026-12-12",
             },
         )
         self.assertEqual(customer["first_name"], "Alex")
         self.assertEqual(customer["last_name"], "Customer")
         self.assertEqual(customer["billing_preference"], "ACH")
+        self.assertEqual(customer["preferred_contact_method"], "Email")
+
+        with self.assertRaises(DataValidationError):
+            self.repository.create_record(
+                "customers",
+                {
+                    "first_name": "Alex",
+                    "last_name": "Customer",
+                    "preferred_contact_method": "Fax",
+                },
+            )
+
+    def test_preferred_contact_method_defaults_to_text(self) -> None:
+        customer = self.repository.create_record(
+            "customers",
+            {"first_name": "Alex", "last_name": "Customer"},
+        )
+        self.assertEqual(customer["preferred_contact_method"], "Text")
 
     def test_property_visit_frequency_validation(self) -> None:
         customer = self.repository.create_record(

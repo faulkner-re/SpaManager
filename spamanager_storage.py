@@ -42,6 +42,13 @@ BILLING_PREFERENCES = frozenset(
         "Other",
     }
 )
+PREFERRED_CONTACT_METHODS = frozenset(
+    {
+        "Text",
+        "Phone Call",
+        "Email",
+    }
+)
 VISIT_FREQUENCIES = frozenset(
     {
         "Weekly",
@@ -138,6 +145,13 @@ class JsonRepository:
         self._validate_entity_name(entity_name)
         now = _utc_timestamp()
         new_record = deepcopy(record)
+        if entity_name == "customers":
+            new_record["preferred_contact_method"] = str(
+                new_record.get("preferred_contact_method")
+                or new_record.get("preferred_contact")
+                or "Text"
+            ).strip()
+            new_record.pop("preferred_contact", None)
         new_record["id"] = str(uuid.uuid4())
         new_record["schema_version"] = SCHEMA_VERSION
         new_record["created_at"] = now
@@ -159,6 +173,13 @@ class JsonRepository:
             raise KeyError(f"{entity_name} record not found: {record_id}")
         updated = deepcopy(existing)
         updated.update(deepcopy(changes))
+        if entity_name == "customers":
+            updated["preferred_contact_method"] = str(
+                updated.get("preferred_contact_method")
+                or updated.get("preferred_contact")
+                or "Text"
+            ).strip()
+            updated.pop("preferred_contact", None)
         updated.pop("_legacy_customer_format", None)
         updated["id"] = record_id
         updated["schema_version"] = SCHEMA_VERSION
@@ -292,6 +313,9 @@ class JsonRepository:
             billing_preference = record.get("billing_preference")
             if billing_preference not in ("", None) and billing_preference not in BILLING_PREFERENCES:
                 raise DataValidationError("Billing Preference is invalid")
+            preferred_contact_method = record.get("preferred_contact_method")
+            if preferred_contact_method not in ("", None) and preferred_contact_method not in PREFERRED_CONTACT_METHODS:
+                raise DataValidationError("Preferred Contact Method is invalid")
             start_date = record.get("start_date")
             if start_date not in ("", None):
                 if not isinstance(start_date, str) or not _is_valid_iso_date(start_date):
@@ -508,6 +532,11 @@ def _normalize_customer_record(record: dict[str, object]) -> dict[str, object]:
         normalized.get("lead_status")
         or normalized.get("status")
         or ""
+    ).strip()
+    normalized["preferred_contact_method"] = str(
+        normalized.get("preferred_contact_method")
+        or normalized.get("preferred_contact")
+        or "Text"
     ).strip()
     return normalized
 

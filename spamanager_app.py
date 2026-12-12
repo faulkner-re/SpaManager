@@ -45,6 +45,11 @@ LEAD_STATUSES = (
     "Inactive Customer",
     "Do Not Contact",
 )
+PREFERRED_CONTACT_METHODS = (
+    "Text",
+    "Phone Call",
+    "Email",
+)
 VISIT_FREQUENCIES = (
     "Weekly",
     "Bi-Weekly",
@@ -432,6 +437,20 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
             f"{html.escape(option)}</option>"
             for option in BILLING_PREFERENCES
         )
+        preferred_contact_method = str(
+            record.get(
+                "preferred_contact_method",
+                record.get("preferred_contact", "Text"),
+            )
+            or "Text"
+        )
+        preferred_contact_options = "".join(
+            "<option "
+            f"value=\"{html.escape(option)}\""
+            f"{' selected' if preferred_contact_method == option else ''}>"
+            f"{html.escape(option)}</option>"
+            for option in PREFERRED_CONTACT_METHODS
+        )
         body = (
             "<div class=\"list-heading\"><h1>"
             f"{'Edit customer' if record_id else 'Add customer'}</h1></div>"
@@ -442,7 +461,8 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
             f"{_text_field('last_name', 'Last Name', str(record.get('last_name', '')), True)}"
             f"{_phone_field('phone', 'Phone Number', str(record.get('phone', '')))}"
             f"{_email_field('email', 'Email', str(record.get('email', '')))}"
-            f"{_text_field('preferred_contact', 'Preferred contact', str(record.get('preferred_contact', '')))}"
+            f"<label>Preferred Contact Method<select name=\"preferred_contact_method\">"
+            f"{preferred_contact_options}</select></label>"
             f"<label>Lead Status<select name=\"lead_status\">"
             "<option value=\"\">Select a status</option>"
             f"{lead_status_options}</select></label>"
@@ -469,6 +489,9 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
         referral_source = _first(form, "referral_source").strip()
         lead_status = _first(form, "lead_status").strip()
         billing_preference = _first(form, "billing_preference").strip()
+        preferred_contact_method = (
+            _first(form, "preferred_contact_method").strip() or "Text"
+        )
         start_date = _first(form, "start_date").strip()
         if not first_name or not last_name:
             self._send_error_page("First Name and Last Name are required.")
@@ -488,6 +511,9 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
         if billing_preference and billing_preference not in BILLING_PREFERENCES:
             self._send_error_page("Select a valid billing preference.")
             return
+        if preferred_contact_method not in PREFERRED_CONTACT_METHODS:
+            self._send_error_page("Select a valid preferred contact method.")
+            return
         if start_date and not _is_valid_iso_date(start_date):
             self._send_error_page("Start Date must use a valid date.")
             return
@@ -497,7 +523,7 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
             "name": f"{first_name} {last_name}",
             "phone": phone,
             "email": email,
-            "preferred_contact": _first(form, "preferred_contact").strip(),
+            "preferred_contact_method": preferred_contact_method,
             "lead_status": lead_status,
             "referral_source": referral_source,
             "billing_preference": billing_preference,
