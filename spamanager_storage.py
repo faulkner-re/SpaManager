@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import threading
 import uuid
 from contextlib import contextmanager
@@ -16,6 +17,15 @@ from spamanager_security import SecretManager
 
 
 SCHEMA_VERSION = 1
+REFERRAL_SOURCES = frozenset(
+    {
+        "Cold Call",
+        "Paper Ad",
+        "Facebook",
+        "Instagram",
+        "Other",
+    }
+)
 ENTITY_NAMES = frozenset(
     {
         "customers",
@@ -62,7 +72,14 @@ class JsonRepository:
             for record_path in sorted(directory.glob("*.json")):
                 record = self._read_record_file(record_path)
                 records.append(record)
-        records.sort(key=lambda record: str(record.get("name") or record.get("id") or ""))
+        records.sort(
+            key=lambda record: str(
+                record.get("name")
+                or f"{record.get('first_name', '')} {record.get('last_name', '')}".strip()
+                or record.get("id")
+                or ""
+            )
+        )
         return records
 
     def get_record(
@@ -109,6 +126,7 @@ class JsonRepository:
             raise KeyError(f"{entity_name} record not found: {record_id}")
         updated = deepcopy(existing)
         updated.update(deepcopy(changes))
+        updated.pop("_legacy_customer_format", None)
         updated["id"] = record_id
         updated["schema_version"] = SCHEMA_VERSION
         updated["updated_at"] = _utc_timestamp()
@@ -160,9 +178,14 @@ class JsonRepository:
         if not isinstance(record_id, str) or not record_id:
             raise DataValidationError(f"{record_path.name} has no valid id")
         entity_name = record_path.parent.name
+        if entity_name == "customers":
+            record = _normalize_customer_record(record)
         self._validate_record(entity_name, record)
         self._validate_relationships(entity_name, record)
-        return self._decrypt_sensitive_fields(entity_name, record)
+        decrypted_record = self._decrypt_sensitive_fields(entity_name, record)
+        if entity_name == "properties":
+            return _normalize_property_record(decrypted_record)
+        return decrypted_record
 
     def _write_record(
         self,
@@ -214,10 +237,38 @@ class JsonRepository:
     ) -> None:
         """Validate required fields for an entity."""
         if entity_name == "customers":
-            self._require_text(record, "name")
+            self._require_text(record, "first_name")
+            if not record.pop("_legacy_customer_format", False):
+                self._require_text(record, "last_name")
+            phone = record.get("phone")
+            if phone is not None and phone != "":
+                if not isinstance(phone, str) or not _is_valid_phone(phone):
+                    raise DataValidationError("Phone Number is invalid")
+            email = record.get("email")
+            if email is not None and email != "":
+                if not isinstance(email, str) or not _is_valid_email(email):
+                    raise DataValidationError("Email is invalid")
+            referral_source = record.get("referral_source")
+            if referral_source not in ("", None) and referral_source not in REFERRAL_SOURCES:
+                raise DataValidationError("Referral Source is invalid")
+            start_date = record.get("start_date")
+            if start_date not in ("", None):
+                if not isinstance(start_date, str) or not _is_valid_iso_date(start_date):
+                    raise DataValidationError("Start Date is invalid")
         elif entity_name == "properties":
             self._require_text(record, "service_address")
             self._require_text(record, "customer_id")
+            for field_name in ("pets", "water_access", "power_access"):
+                value = record.get(field_name)
+                if value not in (None, True, False, "") and not isinstance(value, str):
+                    raise DataValidationError(f"{field_name} must be a checkbox value")
+                note_name = f"{field_name}_note"
+                note = record.get(note_name)
+                if note is not None:
+                    if not isinstance(note, str):
+                        raise DataValidationError(f"{note_name} must be text")
+                    if len(note) > 120:
+                        raise DataValidationError(f"{note_name} must be 120 characters or fewer")
         elif entity_name == "hot_tubs":
             self._require_text(record, "property_id")
         elif entity_name == "visits":
@@ -225,6 +276,16 @@ class JsonRepository:
             self._require_text(record, "property_id")
             self._require_text(record, "customer_id")
             self._require_text(record, "date")
+            visit_date = record.get("date")
+            if not isinstance(visit_date, str) or not _is_valid_iso_date(visit_date):
+                raise DataValidationError("Visit Date is invalid")
+            visit_time = record.get("time")
+            if visit_time not in ("", None):
+                if not isinstance(visit_time, str) or not re.fullmatch(
+                    r"(?:[01][0-9]|2[0-3]):[0-5][0-9]",
+                    visit_time,
+                ):
+                    raise DataValidationError("Visit Time is invalid")
         elif entity_name == "users":
             self._require_text(record, "username")
             self._require_text(record, "password_hash")
@@ -281,10 +342,11 @@ class JsonRepository:
         stored = deepcopy(record)
         if entity_name != "properties":
             return stored
-        for field_name in ("gate_code", "lockbox_code"):
-            value = stored.get(field_name)
-            if isinstance(value, str) and value:
-                stored[field_name] = self.secret_manager.encrypt(value)
+        for legacy_field_name in ("gate_code", "lockbox_code"):
+            stored.pop(legacy_field_name, None)
+        access_code = stored.get("access_code")
+        if isinstance(access_code, str) and access_code:
+            stored["access_code"] = self.secret_manager.encrypt(access_code)
         return stored
 
     def _decrypt_sensitive_fields(
@@ -296,10 +358,13 @@ class JsonRepository:
         loaded = deepcopy(record)
         if entity_name != "properties":
             return loaded
-        for field_name in ("gate_code", "lockbox_code"):
-            value = loaded.get(field_name)
-            if isinstance(value, str) and value:
-                loaded[field_name] = self.secret_manager.decrypt(value)
+        access_code = loaded.get("access_code")
+        if isinstance(access_code, str) and access_code:
+            loaded["access_code"] = self.secret_manager.decrypt(access_code)
+        for legacy_field_name in ("gate_code", "lockbox_code"):
+            legacy_value = loaded.get(legacy_field_name)
+            if isinstance(legacy_value, str) and legacy_value:
+                loaded[legacy_field_name] = self.secret_manager.decrypt(legacy_value)
         return loaded
 
     @staticmethod
@@ -350,3 +415,76 @@ class JsonRepository:
 def _utc_timestamp() -> str:
     """Return an ISO-8601 UTC timestamp."""
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def _normalize_customer_record(record: dict[str, object]) -> dict[str, object]:
+    """Normalize legacy customer records in memory."""
+    normalized = deepcopy(record)
+    has_first_name = "first_name" in normalized
+    has_last_name = "last_name" in normalized
+    if not has_first_name and not has_last_name:
+        normalized["_legacy_customer_format"] = True
+    first_name = str(normalized.get("first_name", "")).strip()
+    last_name = str(normalized.get("last_name", "")).strip()
+    if not first_name and not last_name:
+        legacy_name = str(normalized.get("name", "")).strip()
+        name_parts = legacy_name.rsplit(" ", 1)
+        if len(name_parts) == 2:
+            first_name = name_parts[0].strip()
+            last_name = name_parts[1].strip()
+        elif len(name_parts) == 1:
+            first_name = name_parts[0].strip()
+            last_name = ""
+    normalized["first_name"] = first_name
+    normalized["last_name"] = last_name
+    normalized["name"] = f"{first_name} {last_name}".strip()
+    return normalized
+
+
+def _normalize_property_record(record: dict[str, object]) -> dict[str, object]:
+    """Normalize legacy property access fields in memory."""
+    normalized = deepcopy(record)
+    access_code = str(normalized.get("access_code", "")).strip()
+    if not access_code:
+        gate_code = str(normalized.get("gate_code", "")).strip()
+        lockbox_code = str(normalized.get("lockbox_code", "")).strip()
+        access_code = gate_code or lockbox_code
+    normalized["access_code"] = access_code
+    normalized.pop("gate_code", None)
+    normalized.pop("lockbox_code", None)
+    for field_name in ("pets", "water_access", "power_access"):
+        note_name = f"{field_name}_note"
+        value = normalized.get(field_name)
+        if isinstance(value, bool):
+            normalized[field_name] = value
+            if not value:
+                normalized[note_name] = ""
+        elif isinstance(value, str):
+            legacy_note = value.strip()
+            normalized[field_name] = bool(legacy_note)
+            normalized[note_name] = legacy_note
+        else:
+            normalized[field_name] = False
+            normalized[note_name] = ""
+    return normalized
+
+
+def _is_valid_phone(phone: str) -> bool:
+    """Return whether a phone value contains 7 to 15 digits."""
+    digits = re.sub(r"\D", "", phone)
+    allowed_characters = re.fullmatch(r"[0-9+(). -]+", phone)
+    return allowed_characters is not None and 7 <= len(digits) <= 15
+
+
+def _is_valid_email(email: str) -> bool:
+    """Return whether an email value passes a basic format check."""
+    return re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email) is not None
+
+
+def _is_valid_iso_date(date_value: str) -> bool:
+    """Return whether a date value is a valid ISO-8601 date."""
+    try:
+        datetime.strptime(date_value, "%Y-%m-%d")
+        return True
+    except ValueError:
+        return False

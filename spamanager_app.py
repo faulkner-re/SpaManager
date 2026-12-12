@@ -5,6 +5,7 @@ from __future__ import annotations
 import configparser
 import html
 import os
+import re
 import secrets
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -25,6 +26,13 @@ from spamanager_storage import (
 APP_ROOT = Path(__file__).resolve().parent
 TEMPLATES_DIRECTORY = APP_ROOT / "templates"
 STATIC_DIRECTORY = APP_ROOT / "static"
+REFERRAL_SOURCES = (
+    "Cold Call",
+    "Paper Ad",
+    "Facebook",
+    "Instagram",
+    "Other",
+)
 
 
 class ApplicationSettings:
@@ -135,6 +143,9 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
 
         if path == "/static/styles.css":
             self._serve_stylesheet()
+            return
+        if path == "/static/app.js":
+            self._serve_script()
             return
         if path in ("/login", "/setup"):
             self._serve_login(path)
@@ -349,7 +360,7 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
         customers = self.application.repository.list_records("customers")
         rows = "".join(
             "<tr>"
-            f"<td>{html.escape(str(customer.get('name', '')))}</td>"
+            f"<td>{html.escape(_customer_display_name(customer))}</td>"
             f"<td>{html.escape(str(customer.get('phone', '')))}</td>"
             f"<td>{html.escape(str(customer.get('status', '')))}</td>"
             f"<td><a class=\"button secondary\" href=\"/customers/{html.escape(str(customer['id']))}/edit\">Edit</a>"
@@ -372,19 +383,30 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
             self._send_error_page("Customer not found.", HTTPStatus.NOT_FOUND)
             return
         record = record or {}
+        referral_source = str(record.get("referral_source", ""))
+        referral_options = "".join(
+            "<option "
+            f"value=\"{html.escape(option)}\""
+            f"{' selected' if referral_source == option else ''}>"
+            f"{html.escape(option)}</option>"
+            for option in REFERRAL_SOURCES
+        )
         body = (
             "<div class=\"list-heading\"><h1>"
             f"{'Edit customer' if record_id else 'Add customer'}</h1></div>"
             "<form method=\"post\" action=\"/customers/save\" class=\"form-grid\">"
             f"{_csrf_field(self._session())}"
             f"<input type=\"hidden\" name=\"id\" value=\"{html.escape(str(record.get('id', '')))}\">"
-            f"{_text_field('name', 'Name', str(record.get('name', '')), True)}"
-            f"{_text_field('phone', 'Phone', str(record.get('phone', '')))}"
-            f"{_text_field('email', 'Email', str(record.get('email', '')))}"
+            f"{_text_field('first_name', 'First Name', str(record.get('first_name', '')), True)}"
+            f"{_text_field('last_name', 'Last Name', str(record.get('last_name', '')), True)}"
+            f"{_phone_field('phone', 'Phone Number', str(record.get('phone', '')))}"
+            f"{_email_field('email', 'Email', str(record.get('email', '')))}"
             f"{_text_field('preferred_contact', 'Preferred contact', str(record.get('preferred_contact', '')))}"
             f"{_text_field('status', 'Status', str(record.get('status', '')))}"
-            f"{_text_field('referral_source', 'Referral source', str(record.get('referral_source', '')))}"
-            f"{_text_field('start_date', 'Start date', str(record.get('start_date', '')))}"
+            f"<label>Referral Source<select name=\"referral_source\">"
+            "<option value=\"\">Select a source</option>"
+            f"{referral_options}</select></label>"
+            f"{_date_field('start_date', 'Start Date', str(record.get('start_date', '')))}"
             f"{_text_area('notes', 'Notes', str(record.get('notes', '')))}"
             "<div class=\"form-actions\"><button type=\"submit\">Save customer</button>"
             "<a class=\"button secondary\" href=\"/customers\">Cancel</a>"
@@ -394,14 +416,37 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
 
     def _save_customer(self, form: dict[str, list[str]]) -> None:
         """Create or update a customer record."""
+        first_name = _first(form, "first_name").strip()
+        last_name = _first(form, "last_name").strip()
+        phone = _first(form, "phone").strip()
+        email = _first(form, "email").strip()
+        referral_source = _first(form, "referral_source").strip()
+        start_date = _first(form, "start_date").strip()
+        if not first_name or not last_name:
+            self._send_error_page("First Name and Last Name are required.")
+            return
+        if phone and not _is_valid_phone(phone):
+            self._send_error_page("Enter a valid phone number.")
+            return
+        if email and not _is_valid_email(email):
+            self._send_error_page("Enter a valid email address.")
+            return
+        if referral_source and referral_source not in REFERRAL_SOURCES:
+            self._send_error_page("Select a valid referral source.")
+            return
+        if start_date and not _is_valid_iso_date(start_date):
+            self._send_error_page("Start Date must use a valid date.")
+            return
         fields = {
-            "name": _first(form, "name").strip(),
-            "phone": _first(form, "phone").strip(),
-            "email": _first(form, "email").strip(),
+            "first_name": first_name,
+            "last_name": last_name,
+            "name": f"{first_name} {last_name}",
+            "phone": phone,
+            "email": email,
             "preferred_contact": _first(form, "preferred_contact").strip(),
             "status": _first(form, "status").strip(),
-            "referral_source": _first(form, "referral_source").strip(),
-            "start_date": _first(form, "start_date").strip(),
+            "referral_source": referral_source,
+            "start_date": start_date,
             "notes": _first(form, "notes").strip(),
         }
         record_id = _first(form, "id").strip()
@@ -465,7 +510,7 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
             "<option "
             f"value=\"{html.escape(str(customer['id']))}\""
             f"{' selected' if str(customer['id']) == default_customer else ''}>"
-            f"{html.escape(str(customer.get('name', '')))}</option>"
+            f"{html.escape(_customer_display_name(customer))}</option>"
             for customer in customers
         )
         body = (
@@ -476,12 +521,11 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
             f"<input type=\"hidden\" name=\"id\" value=\"{html.escape(str(record.get('id', '')))}\">"
             f"<label>Customer<select name=\"customer_id\" required>{options}</select></label>"
             f"{_text_field('service_address', 'Service address', str(record.get('service_address', '')), True)}"
-            f"{_text_field('gate_code', 'Gate code', str(record.get('gate_code', '')))}"
-            f"{_text_field('lockbox_code', 'Lockbox code', str(record.get('lockbox_code', '')))}"
-            f"{_text_field('pets', 'Pets', str(record.get('pets', '')))}"
+            f"{_text_field('access_code', 'Gate / Lockbox Code', str(record.get('access_code', '')))}"
+            f"{_checkbox_field('pets', 'Pets', _is_checked(record.get('pets')), 'pets_note', str(record.get('pets_note', '')), 'Pets note')}"
             f"{_text_field('parking', 'Parking', str(record.get('parking', '')))}"
-            f"{_text_field('water_access', 'Water access', str(record.get('water_access', '')))}"
-            f"{_text_field('power_access', 'Power access', str(record.get('power_access', '')))}"
+            f"{_checkbox_field('water_access', 'Water Access', _is_checked(record.get('water_access')), 'water_access_note', str(record.get('water_access_note', '')), 'Water access note')}"
+            f"{_checkbox_field('power_access', 'Power Access', _is_checked(record.get('power_access')), 'power_access_note', str(record.get('power_access_note', '')), 'Power access note')}"
             f"{_text_area('notes', 'Notes', str(record.get('notes', '')))}"
             "<div class=\"form-actions\"><button type=\"submit\">Save property</button>"
             "<a class=\"button secondary\" href=\"/properties\">Cancel</a>"
@@ -491,15 +535,20 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
 
     def _save_property(self, form: dict[str, list[str]]) -> None:
         """Create or update a property record."""
+        pets_checked = _checkbox_value(form, "pets")
+        water_access_checked = _checkbox_value(form, "water_access")
+        power_access_checked = _checkbox_value(form, "power_access")
         fields = {
             "customer_id": _first(form, "customer_id").strip(),
             "service_address": _first(form, "service_address").strip(),
-            "gate_code": _first(form, "gate_code").strip(),
-            "lockbox_code": _first(form, "lockbox_code").strip(),
-            "pets": _first(form, "pets").strip(),
+            "access_code": _first(form, "access_code").strip(),
+            "pets": pets_checked,
+            "pets_note": _first(form, "pets_note").strip() if pets_checked else "",
             "parking": _first(form, "parking").strip(),
-            "water_access": _first(form, "water_access").strip(),
-            "power_access": _first(form, "power_access").strip(),
+            "water_access": water_access_checked,
+            "water_access_note": _first(form, "water_access_note").strip() if water_access_checked else "",
+            "power_access": power_access_checked,
+            "power_access_note": _first(form, "power_access_note").strip() if power_access_checked else "",
             "notes": _first(form, "notes").strip(),
         }
         record_id = _first(form, "id").strip()
@@ -671,7 +720,7 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
                 record = {
                     "hot_tub_id": default_hot_tub,
                     "date": _today_string(),
-                    "time": "",
+                    "time": _now_time_string(),
                     "status": "Scheduled",
                     "water_readings": previous_visit.get("water_readings", ""),
                     "chemical_notes": previous_visit.get("chemical_notes", ""),
@@ -694,8 +743,8 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
             f"{_csrf_field(self._session())}"
             f"<input type=\"hidden\" name=\"id\" value=\"{html.escape(str(record.get('id', '')))}\">"
             f"<label>Hot tub<select name=\"hot_tub_id\" required>{hot_tub_options}</select></label>"
-            f"{_text_field('date', 'Date', str(record.get('date', _today_string())), True)}"
-            f"{_text_field('time', 'Time', str(record.get('time', '')))}"
+            f"{_date_field('date', 'Date', str(record.get('date', _today_string())), True)}"
+            f"{_time_field('time', 'Time', str(record.get('time', _now_time_string())), True)}"
             f"<label>Status<select name=\"status\">{status_options}</select></label>"
             f"{_text_area('water_readings', 'Water readings', str(record.get('water_readings', '')))}"
             f"{_text_area('chemical_notes', 'Chemical notes', str(record.get('chemical_notes', '')))}"
@@ -720,12 +769,20 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
             self._send_error_page("Property not found.")
             return
         customer_id = str(prop.get("customer_id", ""))
+        date_value = _first(form, "date").strip() or _today_string()
+        time_value = _first(form, "time").strip() or _now_time_string()
+        if not _is_valid_iso_date(date_value):
+            self._send_error_page("Visit Date must use a valid date.")
+            return
+        if not _is_valid_time(time_value):
+            self._send_error_page("Visit Time must use a valid time.")
+            return
         fields = {
             "hot_tub_id": hot_tub_id,
             "property_id": property_id,
             "customer_id": customer_id,
-            "date": _first(form, "date").strip(),
-            "time": _first(form, "time").strip(),
+            "date": date_value,
+            "time": time_value,
             "status": _first(form, "status").strip(),
             "water_readings": _first(form, "water_readings").strip(),
             "chemical_notes": _first(form, "chemical_notes").strip(),
@@ -860,6 +917,20 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(encoded_stylesheet)
 
+    def _serve_script(self) -> None:
+        """Serve the lightweight UI script."""
+        script = STATIC_DIRECTORY / "app.js"
+        if not script.exists():
+            self.send_error(HTTPStatus.NOT_FOUND)
+            return
+        encoded_script = script.read_bytes()
+        self.send_response(HTTPStatus.OK)
+        self.send_header("Content-Type", "application/javascript; charset=utf-8")
+        self.send_header("Content-Length", str(len(encoded_script)))
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.end_headers()
+        self.wfile.write(encoded_script)
+
     def _send_html(self, status: HTTPStatus, body: str) -> None:
         """Send an HTML response with basic security headers."""
         encoded_body = body.encode("utf-8")
@@ -870,7 +941,7 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header(
             "Content-Security-Policy",
-            "default-src 'self'; style-src 'self'; script-src 'none'; frame-ancestors 'none'",
+            "default-src 'self'; style-src 'self'; script-src 'self'; frame-ancestors 'none'",
         )
         self.end_headers()
         self.wfile.write(encoded_body)
@@ -923,6 +994,13 @@ def _today_string() -> str:
     from datetime import date
 
     return date.today().isoformat()
+
+
+def _now_time_string() -> str:
+    """Return the current local time in 24-hour HH:MM format."""
+    from datetime import datetime
+
+    return datetime.now().strftime("%H:%M")
 
 
 def _utc_timestamp() -> str:
@@ -980,12 +1058,148 @@ def _text_field(
     )
 
 
+def _phone_field(
+    name: str,
+    label: str,
+    value: str,
+) -> str:
+    """Render a phone input with basic browser validation."""
+    return (
+        f"<label>{html.escape(label)}"
+        f"<input type=\"tel\" name=\"{html.escape(name)}\" "
+        f"value=\"{html.escape(value)}\" autocomplete=\"tel\" "
+        "pattern=\"[0-9+(). -]{7,20}\" "
+        "title=\"Enter 7 to 15 digits, with optional +, parentheses, spaces, or hyphen separators\"></label>"
+    )
+
+
+def _email_field(
+    name: str,
+    label: str,
+    value: str,
+) -> str:
+    """Render an email input with browser validation."""
+    return (
+        f"<label>{html.escape(label)}"
+        f"<input type=\"email\" name=\"{html.escape(name)}\" "
+        f"value=\"{html.escape(value)}\" autocomplete=\"email\"></label>"
+    )
+
+
+def _date_field(
+    name: str,
+    label: str,
+    value: str,
+    required: bool = False,
+) -> str:
+    """Render a native date input."""
+    required_attribute = " required" if required else ""
+    return (
+        f"<label>{html.escape(label)}"
+        f"<input type=\"date\" name=\"{html.escape(name)}\" "
+        f"value=\"{html.escape(value)}\"{required_attribute}></label>"
+    )
+
+
+def _time_field(
+    name: str,
+    label: str,
+    value: str,
+    required: bool = False,
+) -> str:
+    """Render a native time input."""
+    required_attribute = " required" if required else ""
+    return (
+        f"<label>{html.escape(label)}"
+        f"<input type=\"time\" name=\"{html.escape(name)}\" "
+        f"value=\"{html.escape(value)}\"{required_attribute}></label>"
+    )
+
+
+def _customer_display_name(customer: dict[str, object]) -> str:
+    """Return a customer display name with legacy JSON compatibility."""
+    first_name = str(customer.get("first_name", "")).strip()
+    last_name = str(customer.get("last_name", "")).strip()
+    if first_name or last_name:
+        return f"{first_name} {last_name}".strip()
+    return str(customer.get("name", "")).strip()
+
+
+def _is_valid_phone(phone: str) -> bool:
+    """Return whether a phone value contains 7 to 15 digits."""
+    digits = re.sub(r"\D", "", phone)
+    allowed_characters = re.fullmatch(r"[0-9+(). -]+", phone)
+    return allowed_characters is not None and 7 <= len(digits) <= 15
+
+
+def _is_valid_email(email: str) -> bool:
+    """Return whether an email value passes a basic format check."""
+    return re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email) is not None
+
+
+def _is_valid_iso_date(date_value: str) -> bool:
+    """Return whether a date value is a valid ISO-8601 date."""
+    from datetime import date
+
+    try:
+        date.fromisoformat(date_value)
+        return True
+    except ValueError:
+        return False
+
+
+def _is_valid_time(time_value: str) -> bool:
+    """Return whether a time value is valid HH:MM."""
+    import re
+
+    return re.fullmatch(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]", time_value) is not None
+
+
+def _is_checked(value: object) -> bool:
+    """Return whether a checkbox value is true."""
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        return value.strip().lower() in ("true", "1", "yes", "on")
+    return False
+
+
+def _checkbox_value(form: dict[str, list[str]], name: str) -> bool:
+    """Return whether a submitted checkbox is checked."""
+    value = _first(form, name).strip().lower()
+    return value in ("true", "1", "yes", "on")
+
+
 def _text_area(name: str, label: str, value: str) -> str:
     """Render a labeled text area."""
     return (
         f"<label>{html.escape(label)}"
         f"<textarea name=\"{html.escape(name)}\" rows=\"5\">"
         f"{html.escape(value)}</textarea></label>"
+    )
+
+
+def _checkbox_field(
+    name: str,
+    label: str,
+    checked: bool,
+    note_name: str,
+    note_value: str,
+    note_label: str,
+) -> str:
+    """Render a checkbox and its short-note field."""
+    checked_attribute = " checked" if checked else ""
+    hidden_attribute = "" if checked else " hidden"
+    return (
+        "<div class=\"checkbox-field\">"
+        f"<label class=\"checkbox-label\"><input type=\"checkbox\" name=\"{html.escape(name)}\""
+        f"{checked_attribute} data-toggle-note=\"{html.escape(note_name)}\">"
+        f"{html.escape(label)}</label>"
+        f"<label class=\"short-note\" data-note=\"{html.escape(note_name)}\"{hidden_attribute}>"
+        f"{html.escape(note_label)}"
+        f"<input type=\"text\" name=\"{html.escape(note_name)}\" "
+        f"value=\"{html.escape(note_value)}\" maxlength=\"120\"></label>"
+        "</div>"
     )
 
 
