@@ -277,6 +277,47 @@ class JsonRepositoryTests(unittest.TestCase):
         with self.assertRaises(DataValidationError):
             self.repository.list_records("customers")
 
+    def test_note_fields_reject_more_than_512_characters(self) -> None:
+        customer = self.repository.create_record(
+            "customers",
+            {
+                "first_name": "Alex",
+                "last_name": "Customer",
+                "notes": "x" * 512,
+            },
+        )
+        self.assertEqual(len(customer["notes"]), 512)
+
+        with self.assertRaises(DataValidationError):
+            self.repository.create_record(
+                "customers",
+                {
+                    "first_name": "Alex",
+                    "last_name": "Customer",
+                    "notes": "x" * 513,
+                },
+            )
+
+        prop = self.repository.create_record(
+            "properties",
+            {
+                "customer_id": customer["id"],
+                "street_address": "123 Water Way",
+                "city": "Issaquah",
+                "notes": "y" * 512,
+            },
+        )
+        self.assertEqual(len(prop["notes"]), 512)
+
+        hot_tub = self.repository.create_record(
+            "hot_tubs",
+            {
+                "property_id": prop["id"],
+                "notes": "z" * 512,
+            },
+        )
+        self.assertEqual(len(hot_tub["notes"]), 512)
+
     def test_customer_field_validation(self) -> None:
         with self.assertRaises(DataValidationError):
             self.repository.create_record(
