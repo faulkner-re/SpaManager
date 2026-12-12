@@ -14,6 +14,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
+from blueprints import (
+    CUSTOMER_BLUEPRINT,
+    HOT_TUB_BLUEPRINT,
+    VISIT_BLUEPRINT,
+)
 from spa_manager_security import (
     SessionStore,
     hash_password,
@@ -204,16 +209,8 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
 
         if path in ("/", "/dashboard"):
             self._serve_dashboard(username)
-        elif path == "/customers":
-            self._serve_customer_list()
-        elif path == "/customers/new":
-            self._serve_customer_form(None)
-        elif path.startswith("/customers/") and path.endswith("/edit"):
-            record_id = path.split("/")[2]
-            self._serve_customer_form(record_id)
-        elif path.startswith("/customers/"):
-            record_id = path.split("/")[2]
-            self._serve_customer_detail(record_id)
+        elif CUSTOMER_BLUEPRINT.dispatch_get(self, path, query):
+            return
         elif path == "/properties":
             self._serve_property_list(query)
         elif path == "/properties/new":
@@ -224,26 +221,10 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
         elif path.startswith("/properties/"):
             record_id = path.split("/")[2]
             self._serve_property_detail(record_id)
-        elif path == "/hot-tubs":
-            self._serve_hot_tub_list(query)
-        elif path == "/hot-tubs/new":
-            self._serve_hot_tub_form(None, query)
-        elif path.startswith("/hot-tubs/") and path.endswith("/edit"):
-            record_id = path.split("/")[2]
-            self._serve_hot_tub_form(record_id, query)
-        elif path.startswith("/hot-tubs/"):
-            record_id = path.split("/")[2]
-            self._serve_hot_tub_detail(record_id)
-        elif path == "/visits":
-            self._serve_visit_list(query)
-        elif path == "/visits/new":
-            self._serve_visit_form(None, query)
-        elif path.startswith("/visits/") and path.endswith("/edit"):
-            record_id = path.split("/")[2]
-            self._serve_visit_form(record_id, query)
-        elif path.startswith("/visits/"):
-            record_id = path.split("/")[2]
-            self._serve_visit_detail(record_id)
+        elif HOT_TUB_BLUEPRINT.dispatch_get(self, path, query):
+            return
+        elif VISIT_BLUEPRINT.dispatch_get(self, path, query):
+            return
         elif path == "/health":
             self._send_json({"status": "ok"})
         else:
@@ -273,26 +254,17 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
             )
             return
 
-        if path in ("/customers/save", "/customers"):
-            self._save_customer(form)
-        elif path.startswith("/customers/") and path.endswith("/delete"):
-            record_id = path.split("/")[2]
-            self._delete_record("customers", record_id, "/customers")
+        if CUSTOMER_BLUEPRINT.dispatch_post(self, path, form):
+            return
         elif path in ("/properties/save", "/properties"):
             self._save_property(form)
         elif path.startswith("/properties/") and path.endswith("/delete"):
             record_id = path.split("/")[2]
             self._delete_record("properties", record_id, "/properties")
-        elif path in ("/hot-tubs/save", "/hot-tubs"):
-            self._save_hot_tub(form)
-        elif path.startswith("/hot-tubs/") and path.endswith("/delete"):
-            record_id = path.split("/")[2]
-            self._delete_record("hot_tubs", record_id, "/hot-tubs")
-        elif path in ("/visits/save", "/visits"):
-            self._save_visit(form)
-        elif path.startswith("/visits/") and path.endswith("/delete"):
-            record_id = path.split("/")[2]
-            self._delete_record("visits", record_id, "/visits")
+        elif HOT_TUB_BLUEPRINT.dispatch_post(self, path, form):
+            return
+        elif VISIT_BLUEPRINT.dispatch_post(self, path, form):
+            return
         else:
             self._send_html(HTTPStatus.NOT_FOUND, self._page("Not found", "<p>Action not found.</p>"))
 
@@ -471,7 +443,10 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
             "/customers",
             related,
         )
-        self._send_html(HTTPStatus.OK, self._page("Customer", body))
+        self._send_html(
+            HTTPStatus.OK,
+            self._page("Customer", self._blueprint_page("customers", body)),
+        )
 
     def _serve_customer_form(self, record_id: Optional[str]) -> None:
         """Serve create or edit customer form."""
@@ -545,7 +520,10 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
             "<a class=\"button secondary\" href=\"/customers\">Cancel</a>"
             f"{_delete_button('/customers', record_id)}</div></form>"
         )
-        self._send_html(HTTPStatus.OK, self._page("Customer", body))
+        self._send_html(
+            HTTPStatus.OK,
+            self._page("Customer", self._blueprint_page("customers", body)),
+        )
 
     def _save_customer(self, form: dict[str, list[str]]) -> None:
         """Create or update a customer record."""
@@ -847,7 +825,10 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
             "<div class=\"table-wrap\"><table><thead><tr><th>Make</th><th>Model</th><th>Serial</th><th>Actions</th></tr></thead>"
             f"<tbody>{rows or '<tr><td colspan=\"4\">No hot tubs yet.</td></tr>'}</tbody></table></div>"
         )
-        self._send_html(HTTPStatus.OK, self._page("Hot tubs", body))
+        self._send_html(
+            HTTPStatus.OK,
+            self._page("Hot tubs", self._blueprint_page("hot_tubs", body)),
+        )
 
     def _serve_hot_tub_detail(self, record_id: str) -> None:
         """Serve a read-only hot-tub detail page."""
@@ -899,7 +880,10 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
             "/hot-tubs",
             related,
         )
-        self._send_html(HTTPStatus.OK, self._page("Hot Tub", body))
+        self._send_html(
+            HTTPStatus.OK,
+            self._page("Hot Tub", self._blueprint_page("hot_tubs", body)),
+        )
 
     def _serve_hot_tub_form(
         self,
@@ -1001,7 +985,10 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
             "<a class=\"button secondary\" href=\"/hot-tubs\">Cancel</a>"
             f"{_delete_button('/hot-tubs', record_id)}</div></form>"
         )
-        self._send_html(HTTPStatus.OK, self._page("Hot tub", body))
+        self._send_html(
+            HTTPStatus.OK,
+            self._page("Hot tub", self._blueprint_page("hot_tubs", body)),
+        )
 
     def _save_hot_tub(self, form: dict[str, list[str]]) -> None:
         """Create or update a hot-tub record."""
@@ -1091,7 +1078,10 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
             "<div class=\"table-wrap\"><table><thead><tr><th>Date</th><th>Time</th><th>Status</th><th>Actions</th></tr></thead>"
             f"<tbody>{rows or '<tr><td colspan=\"4\">No visits yet.</td></tr>'}</tbody></table></div>"
         )
-        self._send_html(HTTPStatus.OK, self._page("Visits", body))
+        self._send_html(
+            HTTPStatus.OK,
+            self._page("Visits", self._blueprint_page("visits", body)),
+        )
 
     def _serve_visit_detail(self, record_id: str) -> None:
         """Serve a read-only visit detail page."""
@@ -1138,7 +1128,10 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
             "/visits",
             related,
         )
-        self._send_html(HTTPStatus.OK, self._page("Visit", body))
+        self._send_html(
+            HTTPStatus.OK,
+            self._page("Visit", self._blueprint_page("visits", body)),
+        )
 
     def _serve_visit_form(
         self,
@@ -1217,7 +1210,10 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
             "<a class=\"button secondary\" href=\"/visits\">Cancel</a>"
             f"{_delete_button('/visits', record_id)}</div></form>"
         )
-        self._send_html(HTTPStatus.OK, self._page("Visit", body))
+        self._send_html(
+            HTTPStatus.OK,
+            self._page("Visit", self._blueprint_page("visits", body)),
+        )
 
     def _save_visit(self, form: dict[str, list[str]]) -> None:
         """Create or update a timestamped visit without overwriting history."""
@@ -1445,6 +1441,18 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
         if not template_path.exists():
             return self._page("Error", "<p>Template not found.</p>")
         return template_path.read_text(encoding="utf-8")
+
+    def _blueprint_page(self, template_directory: str, content: str) -> str:
+        """Render feature content through its blueprint-owned template."""
+        template_path = (
+            TEMPLATES_DIRECTORY
+            / template_directory
+            / "page.html"
+        )
+        if not template_path.exists():
+            return content
+        template = template_path.read_text(encoding="utf-8")
+        return template.replace("{{CONTENT}}", content)
 
     def _page(self, title: str, content: str) -> str:
         """Render the authenticated application shell."""

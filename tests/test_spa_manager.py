@@ -837,12 +837,20 @@ class HttpApplicationTests(unittest.TestCase):
             )
 
             detail_routes = (
-                (f"/customers/{customer['id']}", "Customer Details"),
-                (f"/properties/{prop['id']}", "Property Details"),
-                (f"/hot-tubs/{hot_tub['id']}", "Hot Tub Details"),
-                (f"/visits/{visit['id']}", "Visit Details"),
+                (
+                    f"/customers/{customer['id']}",
+                    "Customer Details",
+                    "customers-blueprint",
+                ),
+                (f"/properties/{prop['id']}", "Property Details", None),
+                (
+                    f"/hot-tubs/{hot_tub['id']}",
+                    "Hot Tub Details",
+                    "hot-tubs-blueprint",
+                ),
+                (f"/visits/{visit['id']}", "Visit Details", "visits-blueprint"),
             )
-            for detail_route, expected_title in detail_routes:
+            for detail_route, expected_title, expected_blueprint in detail_routes:
                 detail_connection = http.client.HTTPConnection(
                     "127.0.0.1",
                     port,
@@ -858,6 +866,8 @@ class HttpApplicationTests(unittest.TestCase):
                 detail_connection.close()
                 self.assertEqual(detail_response.status, 200)
                 self.assertIn(expected_title, detail_body)
+                if expected_blueprint:
+                    self.assertIn(expected_blueprint, detail_body)
 
             server.shutdown()
             server.server_close()
