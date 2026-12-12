@@ -728,6 +728,68 @@ class HttpApplicationTests(unittest.TestCase):
             response = connection.getresponse()
             dashboard_body = response.read().decode("utf-8")
             connection.close()
+
+            customer = repository.create_record(
+                "customers",
+                {
+                    "first_name": "Alex",
+                    "last_name": "Customer",
+                    "phone": "(555) 010-1000",
+                },
+            )
+            prop = repository.create_record(
+                "properties",
+                {
+                    "customer_id": customer["id"],
+                    "street_address": "123 Water Way",
+                    "city": "Issaquah",
+                    "state": "WA",
+                    "zip_code": "98027",
+                },
+            )
+            hot_tub = repository.create_record(
+                "hot_tubs",
+                {
+                    "property_id": prop["id"],
+                    "make": "Example",
+                    "model": "Seven",
+                },
+            )
+            visit = repository.create_record(
+                "visits",
+                {
+                    "customer_id": customer["id"],
+                    "property_id": prop["id"],
+                    "hot_tub_id": hot_tub["id"],
+                    "date": "2026-12-12",
+                    "time": "09:30",
+                    "status": "Completed",
+                },
+            )
+
+            detail_routes = (
+                (f"/customers/{customer['id']}", "Customer Details"),
+                (f"/properties/{prop['id']}", "Property Details"),
+                (f"/hot-tubs/{hot_tub['id']}", "Hot Tub Details"),
+                (f"/visits/{visit['id']}", "Visit Details"),
+            )
+            for detail_route, expected_title in detail_routes:
+                detail_connection = http.client.HTTPConnection(
+                    "127.0.0.1",
+                    port,
+                    timeout=5,
+                )
+                detail_connection.request(
+                    "GET",
+                    detail_route,
+                    headers={"Cookie": session_cookie},
+                )
+                detail_response = detail_connection.getresponse()
+                detail_body = detail_response.read().decode("utf-8")
+                detail_connection.close()
+                self.assertEqual(detail_response.status, 200)
+                self.assertIn(expected_title, detail_body)
+
             server.shutdown()
             server.server_close()
             thread.join(timeout=5)

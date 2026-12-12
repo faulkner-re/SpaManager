@@ -210,6 +210,9 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
         elif path.startswith("/customers/") and path.endswith("/edit"):
             record_id = path.split("/")[2]
             self._serve_customer_form(record_id)
+        elif path.startswith("/customers/"):
+            record_id = path.split("/")[2]
+            self._serve_customer_detail(record_id)
         elif path == "/properties":
             self._serve_property_list(query)
         elif path == "/properties/new":
@@ -217,6 +220,9 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
         elif path.startswith("/properties/") and path.endswith("/edit"):
             record_id = path.split("/")[2]
             self._serve_property_form(record_id, query)
+        elif path.startswith("/properties/"):
+            record_id = path.split("/")[2]
+            self._serve_property_detail(record_id)
         elif path == "/hot-tubs":
             self._serve_hot_tub_list(query)
         elif path == "/hot-tubs/new":
@@ -224,6 +230,9 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
         elif path.startswith("/hot-tubs/") and path.endswith("/edit"):
             record_id = path.split("/")[2]
             self._serve_hot_tub_form(record_id, query)
+        elif path.startswith("/hot-tubs/"):
+            record_id = path.split("/")[2]
+            self._serve_hot_tub_detail(record_id)
         elif path == "/visits":
             self._serve_visit_list(query)
         elif path == "/visits/new":
@@ -231,6 +240,9 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
         elif path.startswith("/visits/") and path.endswith("/edit"):
             record_id = path.split("/")[2]
             self._serve_visit_form(record_id, query)
+        elif path.startswith("/visits/"):
+            record_id = path.split("/")[2]
+            self._serve_visit_detail(record_id)
         elif path == "/health":
             self._send_json({"status": "ok"})
         else:
@@ -405,7 +417,8 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
             f"<td>{html.escape(_customer_display_name(customer))}</td>"
             f"<td>{html.escape(str(customer.get('phone', '')))}</td>"
             f"<td>{html.escape(str(customer.get('lead_status', customer.get('status', ''))))}</td>"
-            f"<td><a class=\"button secondary\" href=\"/customers/{html.escape(str(customer['id']))}/edit\">Edit</a>"
+            f"<td><a class=\"button secondary\" href=\"/customers/{html.escape(str(customer['id']))}\">View</a>"
+            f"<a class=\"button secondary\" href=\"/customers/{html.escape(str(customer['id']))}/edit\">Edit</a>"
             f"<a class=\"button secondary\" href=\"/properties?customer_id={html.escape(str(customer['id']))}\">Properties</a></td>"
             "</tr>"
             for customer in customers
@@ -417,6 +430,47 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
             f"<tbody>{rows or '<tr><td colspan=\"4\">No customers yet.</td></tr>'}</tbody></table></div>"
         )
         self._send_html(HTTPStatus.OK, self._page("Customers", body))
+
+    def _serve_customer_detail(self, record_id: str) -> None:
+        """Serve a read-only customer detail page."""
+        record = self.application.repository.get_record("customers", record_id)
+        if record is None:
+            self._send_error_page("Customer not found.", HTTPStatus.NOT_FOUND)
+            return
+        properties = [
+            prop
+            for prop in self.application.repository.list_records("properties")
+            if str(prop.get("customer_id")) == record_id
+        ]
+        property_links = "".join(
+            f"<a class=\"button secondary\" href=\"/properties/{html.escape(str(prop['id']))}\">"
+            f"{html.escape(_property_display_address(prop))}</a>"
+            for prop in properties
+        )
+        fields = (
+            ("Name", _customer_display_name(record)),
+            ("Phone", str(record.get("phone", ""))),
+            ("Email", str(record.get("email", ""))),
+            ("Preferred Contact Method", str(record.get("preferred_contact_method", record.get("preferred_contact", "")))),
+            ("Lead Status", str(record.get("lead_status", record.get("status", "")))),
+            ("Referral Source", str(record.get("referral_source", ""))),
+            ("Billing Preference", str(record.get("billing_preference", ""))),
+            ("Start Date", str(record.get("start_date", ""))),
+            ("Notes", str(record.get("notes", ""))),
+        )
+        related = (
+            "<section class=\"detail-section\"><h2>Properties</h2>"
+            f"{property_links or '<p>No properties yet.</p>'}</section>"
+        )
+        body = _detail_page(
+            "Customer",
+            record_id,
+            fields,
+            f"/customers/{record_id}/edit",
+            "/customers",
+            related,
+        )
+        self._send_html(HTTPStatus.OK, self._page("Customer", body))
 
     def _serve_customer_form(self, record_id: Optional[str]) -> None:
         """Serve create or edit customer form."""
@@ -567,7 +621,8 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
             "<tr>"
             f"<td>{html.escape(_property_display_address(prop))}</td>"
             f"<td>{html.escape(str(prop.get('parking', '')))}</td>"
-            f"<td><a class=\"button secondary\" href=\"/properties/{html.escape(str(prop['id']))}/edit\">Edit</a>"
+            f"<td><a class=\"button secondary\" href=\"/properties/{html.escape(str(prop['id']))}\">View</a>"
+            f"<a class=\"button secondary\" href=\"/properties/{html.escape(str(prop['id']))}/edit\">Edit</a>"
             f"<a class=\"button secondary\" href=\"/hot-tubs?property_id={html.escape(str(prop['id']))}\">Hot tubs</a></td>"
             "</tr>"
             for prop in properties
@@ -582,6 +637,58 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
             f"<tbody>{rows or '<tr><td colspan=\"3\">No properties yet.</td></tr>'}</tbody></table></div>"
         )
         self._send_html(HTTPStatus.OK, self._page("Properties", body))
+
+    def _serve_property_detail(self, record_id: str) -> None:
+        """Serve a read-only property detail page."""
+        record = self.application.repository.get_record("properties", record_id)
+        if record is None:
+            self._send_error_page("Property not found.", HTTPStatus.NOT_FOUND)
+            return
+        customer_id = str(record.get("customer_id", ""))
+        customer = self.application.repository.get_record("customers", customer_id)
+        customer_name = _customer_display_name(customer) if customer else "Not set"
+        hot_tubs = [
+            tub
+            for tub in self.application.repository.list_records("hot_tubs")
+            if str(tub.get("property_id")) == record_id
+        ]
+        hot_tub_links = "".join(
+            f"<a class=\"button secondary\" href=\"/hot-tubs/{html.escape(str(tub['id']))}\">"
+            f"{html.escape(str(tub.get('make', '')))} "
+            f"{html.escape(str(tub.get('model', '')))}</a>"
+            for tub in hot_tubs
+        )
+        fields = (
+            ("Customer", customer_name),
+            ("Street Address", str(record.get("street_address", record.get("service_address", "")))),
+            ("Street Address 2", str(record.get("street_address_2", ""))),
+            ("City", str(record.get("city", ""))),
+            ("State", str(record.get("state", "WA"))),
+            ("ZIP", str(record.get("zip_code", ""))),
+            ("Gate / Lockbox Code", str(record.get("access_code", ""))),
+            ("Pets", "Yes" if _is_checked(record.get("pets")) else "No"),
+            ("Pets Note", str(record.get("pets_note", ""))),
+            ("Parking", str(record.get("parking", ""))),
+            ("Water Access", "Yes" if _is_checked(record.get("water_access")) else "No"),
+            ("Water Access Note", str(record.get("water_access_note", ""))),
+            ("Power Access", "Yes" if _is_checked(record.get("power_access")) else "No"),
+            ("Power Access Note", str(record.get("power_access_note", ""))),
+            ("Visit Frequency", str(record.get("visit_frequency", ""))),
+            ("Notes", str(record.get("notes", ""))),
+        )
+        related = (
+            "<section class=\"detail-section\"><h2>Hot Tubs</h2>"
+            f"{hot_tub_links or '<p>No hot tubs yet.</p>'}</section>"
+        )
+        body = _detail_page(
+            "Property",
+            record_id,
+            fields,
+            f"/properties/{record_id}/edit",
+            "/properties",
+            related,
+        )
+        self._send_html(HTTPStatus.OK, self._page("Property", body))
 
     def _serve_property_form(
         self,
@@ -722,7 +829,8 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
             f"<td>{html.escape(str(tub.get('make', '')))}</td>"
             f"<td>{html.escape(str(tub.get('model', '')))}</td>"
             f"<td>{html.escape(str(tub.get('serial_number', '')))}</td>"
-            f"<td><a class=\"button secondary\" href=\"/hot-tubs/{html.escape(str(tub['id']))}/edit\">Edit</a>"
+            f"<td><a class=\"button secondary\" href=\"/hot-tubs/{html.escape(str(tub['id']))}\">View</a>"
+            f"<a class=\"button secondary\" href=\"/hot-tubs/{html.escape(str(tub['id']))}/edit\">Edit</a>"
             f"<a class=\"button secondary\" href=\"/visits?hot_tub_id={html.escape(str(tub['id']))}\">Visits</a></td>"
             "</tr>"
             for tub in hot_tubs
@@ -737,6 +845,57 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
             f"<tbody>{rows or '<tr><td colspan=\"4\">No hot tubs yet.</td></tr>'}</tbody></table></div>"
         )
         self._send_html(HTTPStatus.OK, self._page("Hot tubs", body))
+
+    def _serve_hot_tub_detail(self, record_id: str) -> None:
+        """Serve a read-only hot-tub detail page."""
+        record = self.application.repository.get_record("hot_tubs", record_id)
+        if record is None:
+            self._send_error_page("Hot tub not found.", HTTPStatus.NOT_FOUND)
+            return
+        property_id = str(record.get("property_id", ""))
+        prop = self.application.repository.get_record("properties", property_id)
+        customer = None
+        if prop is not None:
+            customer = self.application.repository.get_record(
+                "customers",
+                str(prop.get("customer_id", "")),
+            )
+        customer_name = _customer_display_name(customer) if customer else "Not set"
+        property_name = _property_display_address(prop) if prop else "Not set"
+        secondary_sanitizers = record.get("secondary_sanitizers", [])
+        if not isinstance(secondary_sanitizers, list):
+            secondary_sanitizers = []
+        fields = (
+            ("Property", property_name),
+            ("Customer", customer_name),
+            ("Make", str(record.get("make", ""))),
+            ("Model", str(record.get("model", ""))),
+            ("Serial Number", str(record.get("serial_number", ""))),
+            ("Year", str(record.get("year", ""))),
+            ("Gallons", str(record.get("gallons", ""))),
+            ("Primary Sanitizer", str(record.get("primary_sanitizer_type", record.get("sanitizer_type", "")))),
+            ("Secondary Sanitizers", ", ".join(str(value) for value in secondary_sanitizers)),
+            ("Cover Width (inches)", str(record.get("cover_width_inches", ""))),
+            ("Cover Height (inches)", str(record.get("cover_height_inches", ""))),
+            ("Cover Depth (inches)", str(record.get("cover_depth_inches", ""))),
+            ("Warranty Details", str(record.get("warranty_details", ""))),
+            ("Notes", str(record.get("notes", ""))),
+        )
+        related = (
+            "<section class=\"detail-section\"><h2>Related Records</h2>"
+            f"<a class=\"button secondary\" href=\"/properties/{html.escape(property_id)}\">View Property</a>"
+            f"<a class=\"button secondary\" href=\"/visits?hot_tub_id={html.escape(record_id)}\">View Visits</a>"
+            "</section>"
+        )
+        body = _detail_page(
+            "Hot Tub",
+            record_id,
+            fields,
+            f"/hot-tubs/{record_id}/edit",
+            "/hot-tubs",
+            related,
+        )
+        self._send_html(HTTPStatus.OK, self._page("Hot Tub", body))
 
     def _serve_hot_tub_form(
         self,
@@ -912,7 +1071,8 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
             f"<td>{html.escape(str(visit.get('date', '')))}</td>"
             f"<td>{html.escape(str(visit.get('time', '')))}</td>"
             f"<td>{html.escape(str(visit.get('status', '')))}</td>"
-            f"<td><a class=\"button secondary\" href=\"/visits/{html.escape(str(visit['id']))}/edit\">Edit</a></td>"
+            f"<td><a class=\"button secondary\" href=\"/visits/{html.escape(str(visit['id']))}\">View</a>"
+            f"<a class=\"button secondary\" href=\"/visits/{html.escape(str(visit['id']))}/edit\">Edit</a></td>"
             "</tr>"
             for visit in visits
         )
@@ -926,6 +1086,48 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
             f"<tbody>{rows or '<tr><td colspan=\"4\">No visits yet.</td></tr>'}</tbody></table></div>"
         )
         self._send_html(HTTPStatus.OK, self._page("Visits", body))
+
+    def _serve_visit_detail(self, record_id: str) -> None:
+        """Serve a read-only visit detail page."""
+        record = self.application.repository.get_record("visits", record_id)
+        if record is None:
+            self._send_error_page("Visit not found.", HTTPStatus.NOT_FOUND)
+            return
+        hot_tub_id = str(record.get("hot_tub_id", ""))
+        hot_tub = self.application.repository.get_record("hot_tubs", hot_tub_id)
+        hot_tub_name = (
+            f"{hot_tub.get('make', '')} {hot_tub.get('model', '')}".strip()
+            if hot_tub
+            else "Not set"
+        )
+        fields = (
+            ("Date", str(record.get("date", ""))),
+            ("Time", str(record.get("time", ""))),
+            ("Status", str(record.get("status", ""))),
+            ("pH Value", str(record.get("ph_value", ""))),
+            ("Water Readings", str(record.get("water_readings", ""))),
+            ("Chemical Notes", str(record.get("chemical_notes", ""))),
+            ("Work Notes", str(record.get("work_notes", ""))),
+            ("Task Checklist", str(record.get("task_checklist", ""))),
+            ("Timestamp", str(record.get("timestamp", ""))),
+            ("Hot Tub", hot_tub_name),
+        )
+        related = (
+            "<section class=\"detail-section\"><h2>Related Records</h2>"
+            f"<a class=\"button secondary\" href=\"/hot-tubs/{html.escape(hot_tub_id)}\">View Hot Tub</a>"
+            f"<a class=\"button secondary\" href=\"/properties/{html.escape(str(record.get('property_id', '')))}\">View Property</a>"
+            f"<a class=\"button secondary\" href=\"/customers/{html.escape(str(record.get('customer_id', '')))}\">View Customer</a>"
+            "</section>"
+        )
+        body = _detail_page(
+            "Visit",
+            record_id,
+            fields,
+            f"/visits/{record_id}/edit",
+            "/visits",
+            related,
+        )
+        self._send_html(HTTPStatus.OK, self._page("Visit", body))
 
     def _serve_visit_form(
         self,
@@ -1253,6 +1455,35 @@ def _utc_timestamp() -> str:
     from datetime import datetime, timezone
 
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def _detail_page(
+    title: str,
+    record_id: str,
+    fields: tuple[tuple[str, str], ...],
+    edit_path: str,
+    back_path: str,
+    related: str = "",
+) -> str:
+    """Render a read-only record detail page."""
+    field_items = "".join(
+        "<div>"
+        f"<dt>{html.escape(label)}</dt>"
+        f"<dd>{html.escape(str(value).strip() or 'Not set')}</dd>"
+        "</div>"
+        for label, value in fields
+    )
+    return (
+        f"<div class=\"list-heading\"><h1>{html.escape(title)} Details</h1>"
+        "<div>"
+        f"<a class=\"button secondary\" href=\"{html.escape(back_path)}\">Back</a>"
+        f"<a class=\"button\" href=\"{html.escape(edit_path)}\">Edit</a>"
+        "</div></div>"
+        "<section class=\"detail-section\">"
+        f"<dl class=\"detail-grid\">{field_items}</dl>"
+        "</section>"
+        f"{related}"
+    )
 
 
 def _summary_card(title: str, count: int, link: str) -> str:

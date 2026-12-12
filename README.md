@@ -20,10 +20,12 @@ JSON-backed CRM for spa, hot-tub, and water-fountain businesses.
 - Property checklist fields for Pets, Water Access, and Power Access with short notes
 - Customer Lead Status dropdown
 - Preferred Contact Method dropdown with Text as the default
+- Customer, Property, Hot Tub, and Visit lists include read-only View pages
 - Hot Tub forms show read-only customer context for the selected property
 - Hot Tub cover dimensions use Width, Height, and Depth in inches
 - Hot Tub primary sanitizer dropdown and secondary sanitizer checkboxes
 - Note fields support at most 512 characters
+- Customer, Property, Hot Tub, and Visit lists include read-only View pages
 - Structured property address fields: Street Address, Street Address 2, City, State, and ZIP
 
 The domain remains separate:
