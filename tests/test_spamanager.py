@@ -271,6 +271,15 @@ class JsonRepositoryTests(unittest.TestCase):
                     "referral_source": "Unknown",
                 },
             )
+        with self.assertRaises(DataValidationError):
+            self.repository.create_record(
+                "customers",
+                {
+                    "first_name": "Alex",
+                    "last_name": "Customer",
+                    "billing_preference": "Card",
+                },
+            )
 
         customer = self.repository.create_record(
             "customers",
@@ -280,11 +289,40 @@ class JsonRepositoryTests(unittest.TestCase):
                 "phone": "(555) 010-1000",
                 "email": "alex@example.com",
                 "referral_source": "Facebook",
+                "billing_preference": "ACH",
                 "start_date": "2026-12-12",
             },
         )
         self.assertEqual(customer["first_name"], "Alex")
         self.assertEqual(customer["last_name"], "Customer")
+        self.assertEqual(customer["billing_preference"], "ACH")
+
+    def test_property_visit_frequency_validation(self) -> None:
+        customer = self.repository.create_record(
+            "customers",
+            {"first_name": "Alex", "last_name": "Customer"},
+        )
+        with self.assertRaises(DataValidationError):
+            self.repository.create_record(
+                "properties",
+                {
+                    "customer_id": customer["id"],
+                    "street_address": "123 Water Way",
+                    "city": "Issaquah",
+                    "visit_frequency": "Daily",
+                },
+            )
+
+        prop = self.repository.create_record(
+            "properties",
+            {
+                "customer_id": customer["id"],
+                "street_address": "123 Water Way",
+                "city": "Issaquah",
+                "visit_frequency": "Bi-Weekly",
+            },
+        )
+        self.assertEqual(prop["visit_frequency"], "Bi-Weekly")
 
     def test_legacy_customer_name_is_readable(self) -> None:
         customer_directory = self.data_directory / "customers"
