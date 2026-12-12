@@ -87,13 +87,13 @@ administrator from the setup screen.
 The `config.ini` file controls host, port, session lifetime, and the JSON data
 directory. Environment variables can override those settings:
 
-- `SPAMANAGER_HOST`
-- `SPAMANAGER_PORT`
-- `SPAMANAGER_DATA_DIRECTORY`
-- `SPAMANAGER_SESSION_MINUTES`
-- `SPAMANAGER_DATA_KEY`
+- `SPA_MANAGER_HOST`
+- `SPA_MANAGER_PORT`
+- `SPA_MANAGER_DATA_DIRECTORY`
+- `SPA_MANAGER_SESSION_MINUTES`
+- `SPA_MANAGER_DATA_KEY`
 
-`SPAMANAGER_DATA_KEY` must be a valid Fernet key. When it is absent, SpaManager
+`SPA_MANAGER_DATA_KEY` must be a valid Fernet key. When it is absent, SpaManager
 creates `data/.secret-key` automatically. Back up this key together with the
 data directory. Losing it makes encrypted gate and lockbox codes unreadable.
 
@@ -119,42 +119,42 @@ Changing property ownership therefore does not erase historical visit context.
 
 ## Linux systemd service
 
-The example unit is at `example_data/spa-manager.service`. It assumes the
-application is deployed at `/opt/spamanager` and runs as a Linux user named
-`spamanager`.
+The example unit is at `example_data/spa_manager.service`. It assumes the
+application is deployed at `/opt/spa_manager` and runs as a Linux user named
+`spa_manager`.
 
 Create the service account and deployment directory, copy the application, and
 install the unit:
 
 ```bash
-sudo useradd --system --home /opt/spamanager --shell /usr/sbin/nologin spamanager
-sudo mkdir -p /opt/spamanager
-sudo cp -a . /opt/spamanager/
-sudo chown -R spamanager:spamanager /opt/spamanager
-sudo cp example_data/spa-manager.service /etc/systemd/system/spa-manager.service
+sudo useradd --system --home /opt/spa_manager --shell /usr/sbin/nologin spa_manager
+sudo mkdir -p /opt/spa_manager
+sudo cp -a . /opt/spa_manager/
+sudo chown -R spa_manager:spa_manager /opt/spa_manager
+sudo cp example_data/spa_manager.service /etc/systemd/system/spa_manager.service
 sudo systemctl daemon-reload
-sudo systemctl enable --now spa-manager
-sudo systemctl status spa-manager
+sudo systemctl enable --now spa_manager
+sudo systemctl status spa_manager
 ```
 
-Before starting the service, create `/opt/spamanager/.env` from
-`example_data/example_env`, set a valid `SPAMANAGER_DATA_KEY`, and restrict
+Before starting the service, create `/opt/spa_manager/.env` from
+`example_data/example_env`, set a valid `SPA_MANAGER_DATA_KEY`, and restrict
 file permissions:
 
 ```bash
-sudo cp example_data/example_env /opt/spamanager/.env
-sudo chown spamanager:spamanager /opt/spamanager/.env
-sudo chmod 600 /opt/spamanager/.env
+sudo cp example_data/example_env /opt/spa_manager/.env
+sudo chown spa_manager:spa_manager /opt/spa_manager/.env
+sudo chmod 600 /opt/spa_manager/.env
 ```
 
 Generate a Fernet key:
 
 ```bash
-/opt/spamanager/.venv/bin/python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+/opt/spa_manager/.venv/bin/python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
 ```
 
-Put the generated key in `SPAMANAGER_DATA_KEY` inside `/opt/spamanager/.env`.
-The service reads environment variables with `EnvironmentFile=/opt/spamanager/.env`.
+Put the generated key in `SPA_MANAGER_DATA_KEY` inside `/opt/spa_manager/.env`.
+The service reads environment variables with `EnvironmentFile=/opt/spa_manager/.env`.
 
 ## Sensitive data
 
@@ -171,6 +171,6 @@ The repository tracks the application version and last push date in
 ## Validation
 
 ```powershell
-python -m compileall app.py spamanager_app.py spamanager_security.py spamanager_storage.py blueprints
+python -m compileall app.py spa_manager_app.py spa_manager_security.py spa_manager_storage.py blueprints
 python -m unittest discover -s tests -v
 ```

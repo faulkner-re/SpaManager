@@ -31,7 +31,7 @@ python -m compileall app.py blueprints
 
 - `config.ini` is reserved for application/server configuration and is currently empty.
 - `sku.ini` stores service prices as simple `KEY=VALUE` entries, including hourly, basic, premium, closing, and refill services.
-- `example_data/example_env` and `example_data/spa-manager.service` are deployment examples but are currently empty.
+- `example_data/example_env` and `example_data/spa_manager.service` are deployment examples.
 - Keep secrets and environment-specific values out of tracked source. Gate and lockbox codes are sensitive: authentication and encryption are required before storing or displaying them.
 - Payment card data must remain with Square or Stripe; do not implement local card storage.
 

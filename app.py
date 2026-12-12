@@ -7,14 +7,14 @@ import os
 import configparser
 from pathlib import Path
 
-from spamanager_app import (
+from spa_manager_app import (
     SpaManagerApplication,
     load_settings,
     load_service_prices,
     make_server,
 )
-from spamanager_security import SecretManager, SessionStore
-from spamanager_storage import JsonRepository
+from spa_manager_security import SecretManager, SessionStore
+from spa_manager_storage import JsonRepository
 
 
 APP_ROOT = Path(__file__).resolve().parent
@@ -45,7 +45,7 @@ def main() -> None:
     settings.data_directory.mkdir(parents=True, exist_ok=True)
     secret_manager = SecretManager.create(
         settings.data_directory / ".secret-key",
-        os.environ.get("SPAMANAGER_DATA_KEY"),
+        os.environ.get("SPA_MANAGER_DATA_KEY"),
     )
     repository = JsonRepository(settings.data_directory, secret_manager)
     session_store = SessionStore(settings.session_lifetime_seconds)
