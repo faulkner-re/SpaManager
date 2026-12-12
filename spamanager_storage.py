@@ -66,6 +66,21 @@ US_STATES = frozenset(
         "SD", "TN", "TX", "UT", "VT", "VA", "WA", "WV", "WI", "WY",
     }
 )
+PRIMARY_SANITIZER_TYPES = frozenset(
+    {
+        "Bromine",
+        "Chlorine",
+        "Saltwater System",
+        "Biguanide",
+    }
+)
+SECONDARY_SANITIZER_TYPES = frozenset(
+    {
+        "UV-C Light",
+        "OZone",
+        "Mineral System",
+    }
+)
 ENTITY_NAMES = frozenset(
     {
         "customers",
@@ -355,6 +370,17 @@ class JsonRepository:
                         raise DataValidationError(f"{note_name} must be 120 characters or fewer")
         elif entity_name == "hot_tubs":
             self._require_text(record, "property_id")
+            primary_sanitizer = record.get("primary_sanitizer_type")
+            if primary_sanitizer not in ("", None) and primary_sanitizer not in PRIMARY_SANITIZER_TYPES:
+                raise DataValidationError("Primary Sanitizer Type is invalid")
+            secondary_sanitizers = record.get("secondary_sanitizers", [])
+            if not isinstance(secondary_sanitizers, list):
+                raise DataValidationError("Secondary Sanitizer Types must be a list")
+            if any(
+                sanitizer not in SECONDARY_SANITIZER_TYPES
+                for sanitizer in secondary_sanitizers
+            ):
+                raise DataValidationError("Secondary Sanitizer Type is invalid")
             for dimension_name in (
                 "cover_width_inches",
                 "cover_height_inches",
@@ -569,6 +595,19 @@ def _normalize_customer_record(record: dict[str, object]) -> dict[str, object]:
 def _normalize_hot_tub_record(record: dict[str, object]) -> dict[str, object]:
     """Normalize legacy hot-tub cover size fields."""
     normalized = deepcopy(record)
+    normalized["primary_sanitizer_type"] = str(
+        normalized.get("primary_sanitizer_type")
+        or normalized.get("sanitizer_type")
+        or ""
+    ).strip()
+    secondary_sanitizers = normalized.get("secondary_sanitizers", [])
+    if not isinstance(secondary_sanitizers, list):
+        secondary_sanitizers = []
+    normalized["secondary_sanitizers"] = [
+        sanitizer
+        for sanitizer in secondary_sanitizers
+        if sanitizer in SECONDARY_SANITIZER_TYPES
+    ]
     for dimension_name in (
         "cover_width_inches",
         "cover_height_inches",

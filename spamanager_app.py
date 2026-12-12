@@ -50,6 +50,17 @@ PREFERRED_CONTACT_METHODS = (
     "Phone Call",
     "Email",
 )
+PRIMARY_SANITIZER_TYPES = (
+    "Bromine",
+    "Chlorine",
+    "Saltwater System",
+    "Biguanide",
+)
+SECONDARY_SANITIZER_TYPES = (
+    "UV-C Light",
+    "OZone",
+    "Mineral System",
+)
 VISIT_FREQUENCIES = (
     "Weekly",
     "Bi-Weekly",
@@ -744,6 +755,23 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
         default_property = str(record.get("property_id") or _query_first(query, "property_id") or "")
         if not default_property and properties:
             default_property = str(properties[0].get("id", ""))
+        primary_sanitizer = str(
+            record.get(
+                "primary_sanitizer_type",
+                record.get("sanitizer_type", ""),
+            )
+            or ""
+        )
+        primary_sanitizer_options = "".join(
+            "<option "
+            f"value=\"{html.escape(option)}\""
+            f"{' selected' if primary_sanitizer == option else ''}>"
+            f"{html.escape(option)}</option>"
+            for option in PRIMARY_SANITIZER_TYPES
+        )
+        secondary_sanitizers = record.get("secondary_sanitizers", [])
+        if not isinstance(secondary_sanitizers, list):
+            secondary_sanitizers = []
         selected_property = next(
             (
                 prop
@@ -786,7 +814,19 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
             f"{_text_field('serial_number', 'Serial number', str(record.get('serial_number', '')))}"
             f"{_text_field('year', 'Year', str(record.get('year', '')))}"
             f"{_text_field('gallons', 'Gallons', str(record.get('gallons', '')))}"
-            f"{_text_field('sanitizer_type', 'Sanitizer type', str(record.get('sanitizer_type', '')))}"
+            f"<label>Primary Sanitizer Type<select name=\"primary_sanitizer_type\">"
+            "<option value=\"\">Select a primary sanitizer</option>"
+            f"{primary_sanitizer_options}</select></label>"
+            "<fieldset class=\"secondary-sanitizers\"><legend>Secondary Sanitizer Type</legend>"
+            + "".join(
+                _simple_checkbox_field(
+                    "secondary_sanitizers",
+                    option,
+                    option in secondary_sanitizers,
+                )
+                for option in SECONDARY_SANITIZER_TYPES
+            )
+            + "</fieldset>"
             f"{_number_field('cover_width_inches', 'Cover Width (inches)', str(record.get('cover_width_inches', '')), '0', '', '0.1')}"
             f"{_number_field('cover_height_inches', 'Cover Height (inches)', str(record.get('cover_height_inches', '')), '0', '', '0.1')}"
             f"{_number_field('cover_depth_inches', 'Cover Depth (inches)', str(record.get('cover_depth_inches', '')), '0', '', '0.1')}"
@@ -800,6 +840,22 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
 
     def _save_hot_tub(self, form: dict[str, list[str]]) -> None:
         """Create or update a hot-tub record."""
+        primary_sanitizer = _first(form, "primary_sanitizer_type").strip()
+        if primary_sanitizer and primary_sanitizer not in PRIMARY_SANITIZER_TYPES:
+            self._send_error_page("Select a valid primary sanitizer type.")
+            return
+        submitted_secondary_sanitizers = form.get("secondary_sanitizers", [])
+        if any(
+            sanitizer not in SECONDARY_SANITIZER_TYPES
+            for sanitizer in submitted_secondary_sanitizers
+        ):
+            self._send_error_page("Select a valid secondary sanitizer type.")
+            return
+        secondary_sanitizers = [
+            sanitizer
+            for sanitizer in SECONDARY_SANITIZER_TYPES
+            if sanitizer in submitted_secondary_sanitizers
+        ]
         cover_width = _first(form, "cover_width_inches").strip()
         cover_height = _first(form, "cover_height_inches").strip()
         cover_depth = _first(form, "cover_depth_inches").strip()
@@ -821,7 +877,8 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
             "serial_number": _first(form, "serial_number").strip(),
             "year": _first(form, "year").strip(),
             "gallons": _first(form, "gallons").strip(),
-            "sanitizer_type": _first(form, "sanitizer_type").strip(),
+            "primary_sanitizer_type": primary_sanitizer,
+            "secondary_sanitizers": secondary_sanitizers,
             "cover_width_inches": cover_width,
             "cover_height_inches": cover_height,
             "cover_depth_inches": cover_depth,
@@ -1511,6 +1568,21 @@ def _text_area(name: str, label: str, value: str) -> str:
         f"<label>{html.escape(label)}"
         f"<textarea name=\"{html.escape(name)}\" rows=\"5\">"
         f"{html.escape(value)}</textarea></label>"
+    )
+
+
+def _simple_checkbox_field(
+    name: str,
+    label: str,
+    checked: bool,
+) -> str:
+    """Render a standalone checkbox input."""
+    checked_attribute = " checked" if checked else ""
+    return (
+        "<label class=\"checkbox-label\">"
+        f"<input type=\"checkbox\" name=\"{html.escape(name)}\" "
+        f"value=\"{html.escape(label)}\"{checked_attribute}>"
+        f"{html.escape(label)}</label>"
     )
 
 
