@@ -33,6 +33,18 @@ REFERRAL_SOURCES = (
     "Instagram",
     "Other",
 )
+BILLING_PREFERENCES = (
+    "Cash",
+    "Check",
+    "ACH",
+    "Other",
+)
+VISIT_FREQUENCIES = (
+    "Weekly",
+    "Bi-Weekly",
+    "Monthly",
+    "One Off",
+)
 
 
 class ApplicationSettings:
@@ -391,6 +403,14 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
             f"{html.escape(option)}</option>"
             for option in REFERRAL_SOURCES
         )
+        billing_preference = str(record.get("billing_preference", ""))
+        billing_options = "".join(
+            "<option "
+            f"value=\"{html.escape(option)}\""
+            f"{' selected' if billing_preference == option else ''}>"
+            f"{html.escape(option)}</option>"
+            for option in BILLING_PREFERENCES
+        )
         body = (
             "<div class=\"list-heading\"><h1>"
             f"{'Edit customer' if record_id else 'Add customer'}</h1></div>"
@@ -406,6 +426,9 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
             f"<label>Referral Source<select name=\"referral_source\">"
             "<option value=\"\">Select a source</option>"
             f"{referral_options}</select></label>"
+            f"<label>Billing Preference<select name=\"billing_preference\">"
+            "<option value=\"\">Select a preference</option>"
+            f"{billing_options}</select></label>"
             f"{_date_field('start_date', 'Start Date', str(record.get('start_date', '')))}"
             f"{_text_area('notes', 'Notes', str(record.get('notes', '')))}"
             "<div class=\"form-actions\"><button type=\"submit\">Save customer</button>"
@@ -421,6 +444,7 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
         phone = _first(form, "phone").strip()
         email = _first(form, "email").strip()
         referral_source = _first(form, "referral_source").strip()
+        billing_preference = _first(form, "billing_preference").strip()
         start_date = _first(form, "start_date").strip()
         if not first_name or not last_name:
             self._send_error_page("First Name and Last Name are required.")
@@ -434,6 +458,9 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
         if referral_source and referral_source not in REFERRAL_SOURCES:
             self._send_error_page("Select a valid referral source.")
             return
+        if billing_preference and billing_preference not in BILLING_PREFERENCES:
+            self._send_error_page("Select a valid billing preference.")
+            return
         if start_date and not _is_valid_iso_date(start_date):
             self._send_error_page("Start Date must use a valid date.")
             return
@@ -446,6 +473,7 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
             "preferred_contact": _first(form, "preferred_contact").strip(),
             "status": _first(form, "status").strip(),
             "referral_source": referral_source,
+            "billing_preference": billing_preference,
             "start_date": start_date,
             "notes": _first(form, "notes").strip(),
         }
@@ -513,6 +541,14 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
             f"{html.escape(_customer_display_name(customer))}</option>"
             for customer in customers
         )
+        visit_frequency = str(record.get("visit_frequency", ""))
+        visit_frequency_options = "".join(
+            "<option "
+            f"value=\"{html.escape(option)}\""
+            f"{' selected' if visit_frequency == option else ''}>"
+            f"{html.escape(option)}</option>"
+            for option in VISIT_FREQUENCIES
+        )
         body = (
             "<div class=\"list-heading\"><h1>"
             f"{'Edit property' if record_id else 'Add property'}</h1></div>"
@@ -524,6 +560,9 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
             f"{_text_field('access_code', 'Gate / Lockbox Code', str(record.get('access_code', '')))}"
             f"{_checkbox_field('pets', 'Pets', _is_checked(record.get('pets')), 'pets_note', str(record.get('pets_note', '')), 'Pets note')}"
             f"{_text_field('parking', 'Parking', str(record.get('parking', '')))}"
+            f"<label>Visit Frequency<select name=\"visit_frequency\">"
+            "<option value=\"\">Select a frequency</option>"
+            f"{visit_frequency_options}</select></label>"
             f"{_checkbox_field('water_access', 'Water Access', _is_checked(record.get('water_access')), 'water_access_note', str(record.get('water_access_note', '')), 'Water access note')}"
             f"{_checkbox_field('power_access', 'Power Access', _is_checked(record.get('power_access')), 'power_access_note', str(record.get('power_access_note', '')), 'Power access note')}"
             f"{_text_area('notes', 'Notes', str(record.get('notes', '')))}"
@@ -538,6 +577,10 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
         pets_checked = _checkbox_value(form, "pets")
         water_access_checked = _checkbox_value(form, "water_access")
         power_access_checked = _checkbox_value(form, "power_access")
+        visit_frequency = _first(form, "visit_frequency").strip()
+        if visit_frequency and visit_frequency not in VISIT_FREQUENCIES:
+            self._send_error_page("Select a valid visit frequency.")
+            return
         fields = {
             "customer_id": _first(form, "customer_id").strip(),
             "service_address": _first(form, "service_address").strip(),
@@ -545,6 +588,7 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
             "pets": pets_checked,
             "pets_note": _first(form, "pets_note").strip() if pets_checked else "",
             "parking": _first(form, "parking").strip(),
+            "visit_frequency": visit_frequency,
             "water_access": water_access_checked,
             "water_access_note": _first(form, "water_access_note").strip() if water_access_checked else "",
             "power_access": power_access_checked,

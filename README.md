@@ -15,6 +15,8 @@ JSON-backed CRM for spa, hot-tub, and water-fountain businesses.
 - Native date-picker fields for Customer Start Date and Visit Date
 - Native time picker for Visit Time, defaulting new visits to the current local time
 - Numeric pH Value field on visits for future charting
+- Billing Preference dropdown for customers
+- Visit Frequency dropdown for properties
 - Property checklist fields for Pets, Water Access, and Power Access with short notes
 
 The domain remains separate:

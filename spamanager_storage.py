@@ -26,6 +26,22 @@ REFERRAL_SOURCES = frozenset(
         "Other",
     }
 )
+BILLING_PREFERENCES = frozenset(
+    {
+        "Cash",
+        "Check",
+        "ACH",
+        "Other",
+    }
+)
+VISIT_FREQUENCIES = frozenset(
+    {
+        "Weekly",
+        "Bi-Weekly",
+        "Monthly",
+        "One Off",
+    }
+)
 ENTITY_NAMES = frozenset(
     {
         "customers",
@@ -251,6 +267,9 @@ class JsonRepository:
             referral_source = record.get("referral_source")
             if referral_source not in ("", None) and referral_source not in REFERRAL_SOURCES:
                 raise DataValidationError("Referral Source is invalid")
+            billing_preference = record.get("billing_preference")
+            if billing_preference not in ("", None) and billing_preference not in BILLING_PREFERENCES:
+                raise DataValidationError("Billing Preference is invalid")
             start_date = record.get("start_date")
             if start_date not in ("", None):
                 if not isinstance(start_date, str) or not _is_valid_iso_date(start_date):
@@ -258,6 +277,9 @@ class JsonRepository:
         elif entity_name == "properties":
             self._require_text(record, "service_address")
             self._require_text(record, "customer_id")
+            visit_frequency = record.get("visit_frequency")
+            if visit_frequency not in ("", None) and visit_frequency not in VISIT_FREQUENCIES:
+                raise DataValidationError("Visit Frequency is invalid")
             for field_name in ("pets", "water_access", "power_access"):
                 value = record.get(field_name)
                 if value not in (None, True, False, "") and not isinstance(value, str):
