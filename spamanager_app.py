@@ -45,6 +45,19 @@ LEAD_STATUSES = (
     "Inactive Customer",
     "Do Not Contact",
 )
+VISIT_FREQUENCIES = (
+    "Weekly",
+    "Bi-Weekly",
+    "Monthly",
+    "One Off",
+)
+US_STATES = (
+    "AL", "AK", "AZ", "AR", "CA", "CO", "CT", "DE", "FL", "GA",
+    "HI", "ID", "IL", "IN", "IA", "KS", "KY", "LA", "ME", "MD",
+    "MA", "MI", "MN", "MS", "MO", "MT", "NE", "NV", "NH", "NJ",
+    "NM", "NY", "NC", "ND", "OH", "OK", "OR", "PA", "RI", "SC",
+    "SD", "TN", "TX", "UT", "VT", "VA", "WA", "WV", "WI", "WY",
+)
 
 
 class ApplicationSettings:
@@ -411,6 +424,14 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
             f"{html.escape(option)}</option>"
             for option in LEAD_STATUSES
         )
+        billing_preference = str(record.get("billing_preference", ""))
+        billing_options = "".join(
+            "<option "
+            f"value=\"{html.escape(option)}\""
+            f"{' selected' if billing_preference == option else ''}>"
+            f"{html.escape(option)}</option>"
+            for option in BILLING_PREFERENCES
+        )
         body = (
             "<div class=\"list-heading\"><h1>"
             f"{'Edit customer' if record_id else 'Add customer'}</h1></div>"
@@ -428,6 +449,9 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
             f"<label>Referral Source<select name=\"referral_source\">"
             "<option value=\"\">Select a source</option>"
             f"{referral_options}</select></label>"
+            f"<label>Billing Preference<select name=\"billing_preference\">"
+            "<option value=\"\">Select a preference</option>"
+            f"{billing_options}</select></label>"
             f"{_date_field('start_date', 'Start Date', str(record.get('start_date', '')))}"
             f"{_text_area('notes', 'Notes', str(record.get('notes', '')))}"
             "<div class=\"form-actions\"><button type=\"submit\">Save customer</button>"
@@ -444,6 +468,7 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
         email = _first(form, "email").strip()
         referral_source = _first(form, "referral_source").strip()
         lead_status = _first(form, "lead_status").strip()
+        billing_preference = _first(form, "billing_preference").strip()
         start_date = _first(form, "start_date").strip()
         if not first_name or not last_name:
             self._send_error_page("First Name and Last Name are required.")
@@ -460,6 +485,9 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
         if lead_status and lead_status not in LEAD_STATUSES:
             self._send_error_page("Select a valid lead status.")
             return
+        if billing_preference and billing_preference not in BILLING_PREFERENCES:
+            self._send_error_page("Select a valid billing preference.")
+            return
         if start_date and not _is_valid_iso_date(start_date):
             self._send_error_page("Start Date must use a valid date.")
             return
@@ -472,6 +500,7 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
             "preferred_contact": _first(form, "preferred_contact").strip(),
             "lead_status": lead_status,
             "referral_source": referral_source,
+            "billing_preference": billing_preference,
             "start_date": start_date,
             "notes": _first(form, "notes").strip(),
         }
@@ -498,7 +527,7 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
             ]
         rows = "".join(
             "<tr>"
-            f"<td>{html.escape(str(prop.get('service_address', '')))}</td>"
+            f"<td>{html.escape(_property_display_address(prop))}</td>"
             f"<td>{html.escape(str(prop.get('parking', '')))}</td>"
             f"<td><a class=\"button secondary\" href=\"/properties/{html.escape(str(prop['id']))}/edit\">Edit</a>"
             f"<a class=\"button secondary\" href=\"/hot-tubs?property_id={html.escape(str(prop['id']))}\">Hot tubs</a></td>"
@@ -539,6 +568,22 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
             f"{html.escape(_customer_display_name(customer))}</option>"
             for customer in customers
         )
+        visit_frequency = str(record.get("visit_frequency", ""))
+        visit_frequency_options = "".join(
+            "<option "
+            f"value=\"{html.escape(option)}\""
+            f"{' selected' if visit_frequency == option else ''}>"
+            f"{html.escape(option)}</option>"
+            for option in VISIT_FREQUENCIES
+        )
+        selected_state = str(record.get("state", "WA") or "WA")
+        state_options = "".join(
+            "<option "
+            f"value=\"{html.escape(state_code)}\""
+            f"{' selected' if selected_state == state_code else ''}>"
+            f"{html.escape(state_code)}</option>"
+            for state_code in US_STATES
+        )
         body = (
             "<div class=\"list-heading\"><h1>"
             f"{'Edit property' if record_id else 'Add property'}</h1></div>"
@@ -546,10 +591,17 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
             f"{_csrf_field(self._session())}"
             f"<input type=\"hidden\" name=\"id\" value=\"{html.escape(str(record.get('id', '')))}\">"
             f"<label>Customer<select name=\"customer_id\" required>{options}</select></label>"
-            f"{_text_field('service_address', 'Service address', str(record.get('service_address', '')), True)}"
+            f"{_text_field('street_address', 'Street Address', str(record.get('street_address', record.get('service_address', ''))), True)}"
+            f"{_text_field('street_address_2', 'Street Address 2', str(record.get('street_address_2', '')))}"
+            f"{_text_field('city', 'City', str(record.get('city', '')), True)}"
+            f"<label>State<select name=\"state\" required>{state_options}</select></label>"
+            f"{_text_field('zip_code', 'ZIP', str(record.get('zip_code', '')))}"
             f"{_text_field('access_code', 'Gate / Lockbox Code', str(record.get('access_code', '')))}"
             f"{_checkbox_field('pets', 'Pets', _is_checked(record.get('pets')), 'pets_note', str(record.get('pets_note', '')), 'Pets note')}"
             f"{_text_field('parking', 'Parking', str(record.get('parking', '')))}"
+            f"<label>Visit Frequency<select name=\"visit_frequency\">"
+            "<option value=\"\">Select a frequency</option>"
+            f"{visit_frequency_options}</select></label>"
             f"{_checkbox_field('water_access', 'Water Access', _is_checked(record.get('water_access')), 'water_access_note', str(record.get('water_access_note', '')), 'Water access note')}"
             f"{_checkbox_field('power_access', 'Power Access', _is_checked(record.get('power_access')), 'power_access_note', str(record.get('power_access_note', '')), 'Power access note')}"
             f"{_text_area('notes', 'Notes', str(record.get('notes', '')))}"
@@ -564,13 +616,46 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
         pets_checked = _checkbox_value(form, "pets")
         water_access_checked = _checkbox_value(form, "water_access")
         power_access_checked = _checkbox_value(form, "power_access")
+        visit_frequency = _first(form, "visit_frequency").strip()
+        if visit_frequency and visit_frequency not in VISIT_FREQUENCIES:
+            self._send_error_page("Select a valid visit frequency.")
+            return
+        street_address = _first(form, "street_address").strip()
+        street_address_2 = _first(form, "street_address_2").strip()
+        city = _first(form, "city").strip()
+        state = _first(form, "state").strip() or "WA"
+        zip_code = _first(form, "zip_code").strip()
+        if not street_address:
+            self._send_error_page("Street Address is required.")
+            return
+        if not city:
+            self._send_error_page("City is required.")
+            return
+        if state not in US_STATES:
+            self._send_error_page("Select a valid State.")
+            return
+        if zip_code and not _is_valid_zip_code(zip_code):
+            self._send_error_page("Enter a valid US ZIP or ZIP+4.")
+            return
         fields = {
             "customer_id": _first(form, "customer_id").strip(),
-            "service_address": _first(form, "service_address").strip(),
+            "street_address": street_address,
+            "street_address_2": street_address_2,
+            "city": city,
+            "state": state,
+            "zip_code": zip_code,
+            "service_address": _full_property_address(
+                street_address,
+                street_address_2,
+                city,
+                state,
+                zip_code,
+            ),
             "access_code": _first(form, "access_code").strip(),
             "pets": pets_checked,
             "pets_note": _first(form, "pets_note").strip() if pets_checked else "",
             "parking": _first(form, "parking").strip(),
+            "visit_frequency": visit_frequency,
             "water_access": water_access_checked,
             "water_access_note": _first(form, "water_access_note").strip() if water_access_checked else "",
             "power_access": power_access_checked,
@@ -635,7 +720,7 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
             "<option "
             f"value=\"{html.escape(str(prop['id']))}\""
             f"{' selected' if str(prop['id']) == default_property else ''}>"
-            f"{html.escape(str(prop.get('service_address', '')))}</option>"
+            f"{html.escape(_property_display_address(prop))}</option>"
             for prop in properties
         )
         body = (
@@ -1175,6 +1260,40 @@ def _customer_display_name(customer: dict[str, object]) -> str:
     return str(customer.get("name", "")).strip()
 
 
+def _property_display_address(prop: dict[str, object]) -> str:
+    """Return a concise property address for lists and selectors."""
+    street_address = str(prop.get("street_address", "")).strip()
+    city = str(prop.get("city", "")).strip()
+    state = str(prop.get("state", "")).strip()
+    zip_code = str(prop.get("zip_code", "")).strip()
+    if street_address:
+        address_parts = [street_address]
+        city_state_zip = " ".join(
+            part
+            for part in (city, f"{state} {zip_code}".strip())
+            if part
+        )
+        if city_state_zip:
+            address_parts.append(city_state_zip)
+        return ", ".join(address_parts)
+    return str(prop.get("service_address", "")).strip()
+
+
+def _full_property_address(
+    street_address: str,
+    street_address_2: str,
+    city: str,
+    state: str,
+    zip_code: str,
+) -> str:
+    """Build a compatibility display string for legacy property consumers."""
+    address_lines = [street_address]
+    if street_address_2:
+        address_lines.append(street_address_2)
+    address_lines.append(" ".join(part for part in (city, state, zip_code) if part))
+    return ", ".join(part for part in address_lines if part)
+
+
 def _is_valid_phone(phone: str) -> bool:
     """Return whether a phone value contains 7 to 15 digits."""
     digits = re.sub(r"\D", "", phone)
@@ -1203,6 +1322,11 @@ def _is_valid_time(time_value: str) -> bool:
     import re
 
     return re.fullmatch(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]", time_value) is not None
+
+
+def _is_valid_zip_code(zip_code: str) -> bool:
+    """Return whether a ZIP code uses US 5-digit or ZIP+4 format."""
+    return re.fullmatch(r"\d{5}(?:-\d{4})?", zip_code) is not None
 
 
 def _is_valid_ph_value(ph_value: str) -> bool:

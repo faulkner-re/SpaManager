@@ -34,6 +34,31 @@ LEAD_STATUSES = frozenset(
         "Do Not Contact",
     }
 )
+BILLING_PREFERENCES = frozenset(
+    {
+        "Cash",
+        "Check",
+        "ACH",
+        "Other",
+    }
+)
+VISIT_FREQUENCIES = frozenset(
+    {
+        "Weekly",
+        "Bi-Weekly",
+        "Monthly",
+        "One Off",
+    }
+)
+US_STATES = frozenset(
+    {
+        "AL", "AK", "AZ", "AR", "CA", "CO", "CT", "DE", "FL", "GA",
+        "HI", "ID", "IL", "IN", "IA", "KS", "KY", "LA", "ME", "MD",
+        "MA", "MI", "MN", "MS", "MO", "MT", "NE", "NV", "NH", "NJ",
+        "NM", "NY", "NC", "ND", "OH", "OK", "OR", "PA", "RI", "SC",
+        "SD", "TN", "TX", "UT", "VT", "VA", "WA", "WV", "WI", "WY",
+    }
+)
 ENTITY_NAMES = frozenset(
     {
         "customers",
@@ -188,6 +213,8 @@ class JsonRepository:
         entity_name = record_path.parent.name
         if entity_name == "customers":
             record = _normalize_customer_record(record)
+        elif entity_name == "properties":
+            record = _normalize_property_record(record)
         self._validate_record(entity_name, record)
         self._validate_relationships(entity_name, record)
         decrypted_record = self._decrypt_sensitive_fields(entity_name, record)
@@ -262,13 +289,31 @@ class JsonRepository:
             lead_status = record.get("lead_status")
             if lead_status not in ("", None) and lead_status not in LEAD_STATUSES:
                 raise DataValidationError("Lead Status is invalid")
+            billing_preference = record.get("billing_preference")
+            if billing_preference not in ("", None) and billing_preference not in BILLING_PREFERENCES:
+                raise DataValidationError("Billing Preference is invalid")
             start_date = record.get("start_date")
             if start_date not in ("", None):
                 if not isinstance(start_date, str) or not _is_valid_iso_date(start_date):
                     raise DataValidationError("Start Date is invalid")
         elif entity_name == "properties":
-            self._require_text(record, "service_address")
             self._require_text(record, "customer_id")
+            visit_frequency = record.get("visit_frequency")
+            if visit_frequency not in ("", None) and visit_frequency not in VISIT_FREQUENCIES:
+                raise DataValidationError("Visit Frequency is invalid")
+            if not record.pop("_legacy_property_format", False):
+                self._require_text(record, "street_address")
+                self._require_text(record, "city")
+            state = record.get("state")
+            if state not in ("", None) and state not in US_STATES:
+                raise DataValidationError("State is invalid")
+            zip_code = record.get("zip_code")
+            if zip_code not in ("", None):
+                if not isinstance(zip_code, str) or not re.fullmatch(
+                    r"\d{5}(?:-\d{4})?",
+                    zip_code,
+                ):
+                    raise DataValidationError("ZIP is invalid")
             for field_name in ("pets", "water_access", "power_access"):
                 value = record.get(field_name)
                 if value not in (None, True, False, "") and not isinstance(value, str):
@@ -470,6 +515,17 @@ def _normalize_customer_record(record: dict[str, object]) -> dict[str, object]:
 def _normalize_property_record(record: dict[str, object]) -> dict[str, object]:
     """Normalize legacy property access fields in memory."""
     normalized = deepcopy(record)
+    has_structured_address = "street_address" in normalized
+    if not has_structured_address:
+        normalized["_legacy_property_format"] = True
+    street_address = str(normalized.get("street_address", "")).strip()
+    if not street_address:
+        street_address = str(normalized.get("service_address", "")).strip()
+    normalized["street_address"] = street_address
+    normalized["street_address_2"] = str(normalized.get("street_address_2", "")).strip()
+    normalized["city"] = str(normalized.get("city", "")).strip()
+    normalized["state"] = str(normalized.get("state", "WA") or "WA").strip() or "WA"
+    normalized["zip_code"] = str(normalized.get("zip_code", "")).strip()
     access_code = str(normalized.get("access_code", "")).strip()
     if not access_code:
         gate_code = str(normalized.get("gate_code", "")).strip()
