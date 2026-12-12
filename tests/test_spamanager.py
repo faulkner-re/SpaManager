@@ -382,6 +382,73 @@ class JsonRepositoryTests(unittest.TestCase):
         )
         self.assertEqual(prop["visit_frequency"], "Bi-Weekly")
 
+    def test_hot_tub_cover_dimensions_validation(self) -> None:
+        customer = self.repository.create_record(
+            "customers",
+            {"first_name": "Alex", "last_name": "Customer"},
+        )
+        prop = self.repository.create_record(
+            "properties",
+            {
+                "customer_id": customer["id"],
+                "street_address": "123 Water Way",
+                "city": "Issaquah",
+            },
+        )
+
+        hot_tub = self.repository.create_record(
+            "hot_tubs",
+            {
+                "property_id": prop["id"],
+                "cover_width_inches": "84",
+                "cover_height_inches": "84",
+                "cover_depth_inches": "34.5",
+            },
+        )
+        loaded = self.repository.get_record("hot_tubs", str(hot_tub["id"]))
+        self.assertEqual(loaded["cover_width_inches"], "84")
+        self.assertEqual(loaded["cover_height_inches"], "84")
+        self.assertEqual(loaded["cover_depth_inches"], "34.5")
+
+        with self.assertRaises(DataValidationError):
+            self.repository.create_record(
+                "hot_tubs",
+                {
+                    "property_id": prop["id"],
+                    "cover_width_inches": "-1",
+                },
+            )
+
+    def test_legacy_hot_tub_cover_size_is_readable(self) -> None:
+        customer = self.repository.create_record(
+            "customers",
+            {"first_name": "Alex", "last_name": "Customer"},
+        )
+        prop = self.repository.create_record(
+            "properties",
+            {
+                "customer_id": customer["id"],
+                "street_address": "123 Water Way",
+                "city": "Issaquah",
+            },
+        )
+        hot_tub_directory = self.data_directory / "hot_tubs"
+        legacy_record = {
+            "id": "legacy-hot-tub",
+            "schema_version": 1,
+            "property_id": prop["id"],
+            "cover_size": "84 x 84 x 34",
+            "created_at": "2026-12-12T00:00:00+00:00",
+            "updated_at": "2026-12-12T00:00:00+00:00",
+        }
+        (hot_tub_directory / "legacy-hot-tub.json").write_text(
+            json.dumps(legacy_record),
+            encoding="utf-8",
+        )
+        loaded = self.repository.get_record("hot_tubs", "legacy-hot-tub")
+        self.assertEqual(loaded["cover_size"], "84 x 84 x 34")
+        self.assertEqual(loaded["cover_width_inches"], "")
+
     def test_customer_lead_status_validation(self) -> None:
         with self.assertRaises(DataValidationError):
             self.repository.create_record(

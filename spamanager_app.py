@@ -787,7 +787,9 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
             f"{_text_field('year', 'Year', str(record.get('year', '')))}"
             f"{_text_field('gallons', 'Gallons', str(record.get('gallons', '')))}"
             f"{_text_field('sanitizer_type', 'Sanitizer type', str(record.get('sanitizer_type', '')))}"
-            f"{_text_field('cover_size', 'Cover size', str(record.get('cover_size', '')))}"
+            f"{_number_field('cover_width_inches', 'Cover Width (inches)', str(record.get('cover_width_inches', '')), '0', '', '0.1')}"
+            f"{_number_field('cover_height_inches', 'Cover Height (inches)', str(record.get('cover_height_inches', '')), '0', '', '0.1')}"
+            f"{_number_field('cover_depth_inches', 'Cover Depth (inches)', str(record.get('cover_depth_inches', '')), '0', '', '0.1')}"
             f"{_text_field('warranty_details', 'Warranty details', str(record.get('warranty_details', '')))}"
             f"{_text_area('notes', 'Notes', str(record.get('notes', '')))}"
             "<div class=\"form-actions\"><button type=\"submit\">Save hot tub</button>"
@@ -798,6 +800,20 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
 
     def _save_hot_tub(self, form: dict[str, list[str]]) -> None:
         """Create or update a hot-tub record."""
+        cover_width = _first(form, "cover_width_inches").strip()
+        cover_height = _first(form, "cover_height_inches").strip()
+        cover_depth = _first(form, "cover_depth_inches").strip()
+        cover_dimensions = (
+            cover_width,
+            cover_height,
+            cover_depth,
+        )
+        if any(
+            value and not _is_valid_positive_dimension(value)
+            for value in cover_dimensions
+        ):
+            self._send_error_page("Cover dimensions must be positive inch values.")
+            return
         fields = {
             "property_id": _first(form, "property_id").strip(),
             "make": _first(form, "make").strip(),
@@ -806,7 +822,9 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
             "year": _first(form, "year").strip(),
             "gallons": _first(form, "gallons").strip(),
             "sanitizer_type": _first(form, "sanitizer_type").strip(),
-            "cover_size": _first(form, "cover_size").strip(),
+            "cover_width_inches": cover_width,
+            "cover_height_inches": cover_height,
+            "cover_depth_inches": cover_depth,
             "warranty_details": _first(form, "warranty_details").strip(),
             "notes": _first(form, "notes").strip(),
         }
@@ -1294,11 +1312,16 @@ def _number_field(
     step: str,
 ) -> str:
     """Render a numeric input with inclusive browser limits."""
+    maximum_attribute = (
+        f" max=\"{html.escape(maximum)}\""
+        if maximum
+        else ""
+    )
     return (
         f"<label>{html.escape(label)}"
         f"<input type=\"number\" name=\"{html.escape(name)}\" "
         f"value=\"{html.escape(value)}\" min=\"{html.escape(minimum)}\" "
-        f"max=\"{html.escape(maximum)}\" step=\"{html.escape(step)}\"></label>"
+        f"{maximum_attribute} step=\"{html.escape(step)}\"></label>"
     )
 
 
@@ -1447,6 +1470,15 @@ def _is_valid_time(time_value: str) -> bool:
 def _is_valid_zip_code(zip_code: str) -> bool:
     """Return whether a ZIP code uses US 5-digit or ZIP+4 format."""
     return re.fullmatch(r"\d{5}(?:-\d{4})?", zip_code) is not None
+
+
+def _is_valid_positive_dimension(dimension_value: str) -> bool:
+    """Return whether an inch dimension is a positive numeric value."""
+    try:
+        numeric_value = float(dimension_value)
+    except ValueError:
+        return False
+    return numeric_value >= 0.0
 
 
 def _is_valid_ph_value(ph_value: str) -> bool:
