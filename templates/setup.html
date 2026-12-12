@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Initial setup - SpaManager</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body class="auth-page">
+  <main class="auth-card">
+    <h1>Initial setup</h1>
+    <p>Create the first administrator account.</p>
+    <form method="post" action="/setup" class="form-grid">
+      <label>Username
+        <input type="text" name="username" autocomplete="username" minlength="3" required>
+      </label>
+      <label>Password
+        <input type="password" name="password" autocomplete="new-password" minlength="8" required>
+      </label>
+      <label>Confirm password
+        <input type="password" name="confirmation" autocomplete="new-password" minlength="8" required>
+      </label>
+      <button type="submit">Create account</button>
+    </form>
+  </main>
+</body>
+</html>

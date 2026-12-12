@@ -1,0 +1,1009 @@
+"""HTTP application for the SpaManager MVP."""
+
+from __future__ import annotations
+
+import configparser
+import html
+import os
+import secrets
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlparse
+
+from spamanager_security import (
+    SessionStore,
+    hash_password,
+    verify_password,
+)
+from spamanager_storage import (
+    DataValidationError,
+    JsonRepository,
+)
+
+
+APP_ROOT = Path(__file__).resolve().parent
+TEMPLATES_DIRECTORY = APP_ROOT / "templates"
+STATIC_DIRECTORY = APP_ROOT / "static"
+
+
+class ApplicationSettings:
+    """Application configuration loaded from config.ini and environment variables."""
+
+    def __init__(
+        self,
+        host: str,
+        port: int,
+        data_directory: Path,
+        session_lifetime_seconds: int,
+        sku_file: Path,
+    ) -> None:
+        self.host = host
+        self.port = port
+        self.data_directory = data_directory
+        self.session_lifetime_seconds = session_lifetime_seconds
+        self.sku_file = sku_file
+
+
+class SpaManagerApplication:
+    """Hold application dependencies for HTTP handlers."""
+
+    def __init__(
+        self,
+        settings: ApplicationSettings,
+        repository: JsonRepository,
+        session_store: SessionStore,
+        service_prices: dict[str, str],
+    ) -> None:
+        self.settings = settings
+        self.repository = repository
+        self.session_store = session_store
+        self.service_prices = service_prices
+
+
+def load_settings() -> ApplicationSettings:
+    """Load server, data, session, and SKU settings.
+
+    Returns:
+        Validated application settings.
+
+    Raises:
+        ValueError: If configured values are invalid.
+    """
+    parser = configparser.ConfigParser()
+    parser.read(APP_ROOT / "config.ini", encoding="utf-8")
+
+    host = os.environ.get("SPAMANAGER_HOST", parser.get("server", "host", fallback="127.0.0.1"))
+    port_text = os.environ.get("SPAMANAGER_PORT", parser.get("server", "port", fallback="8080"))
+    data_directory_text = os.environ.get(
+        "SPAMANAGER_DATA_DIRECTORY",
+        parser.get("storage", "data_directory", fallback="data"),
+    )
+    session_minutes_text = os.environ.get(
+        "SPAMANAGER_SESSION_MINUTES",
+        parser.get("security", "session_minutes", fallback="480"),
+    )
+
+    try:
+        port = int(port_text)
+        session_minutes = int(session_minutes_text)
+    except ValueError as error:
+        raise ValueError("SPAMANAGER_PORT and SPAMANAGER_SESSION_MINUTES must be integers") from error
+    if port < 1 or port > 65535:
+        raise ValueError("Server port must be between 1 and 65535")
+    if session_minutes < 1:
+        raise ValueError("Session lifetime must be positive")
+
+    data_directory = Path(data_directory_text)
+    if not data_directory.is_absolute():
+        data_directory = APP_ROOT / data_directory
+    return ApplicationSettings(
+        host=host,
+        port=port,
+        data_directory=data_directory,
+        session_lifetime_seconds=session_minutes * 60,
+        sku_file=APP_ROOT / "sku.ini",
+    )
+
+
+def load_service_prices(sku_file: Path) -> dict[str, str]:
+    """Load service prices from a KEY=VALUE SKU file."""
+    prices: dict[str, str] = {}
+    with sku_file.open("r", encoding="utf-8") as sku_stream:
+        for line in sku_stream:
+            stripped_line = line.strip()
+            if not stripped_line or stripped_line.startswith("#"):
+                continue
+            if "=" not in stripped_line:
+                raise ValueError(f"Invalid SKU line: {stripped_line}")
+            key, value = stripped_line.split("=", 1)
+            prices[key.strip()] = value.strip()
+    return prices
+
+
+class SpaManagerHandler(BaseHTTPRequestHandler):
+    """Serve the JSON-backed SpaManager UI and mutations."""
+
+    application: SpaManagerApplication
+    server_version = "SpaManager/1.0"
+
+    def do_GET(self) -> None:
+        """Handle read-only HTTP routes."""
+        parsed_url = urlparse(self.path)
+        path = parsed_url.path
+        query = parse_qs(parsed_url.query)
+
+        if path == "/static/styles.css":
+            self._serve_stylesheet()
+            return
+        if path in ("/login", "/setup"):
+            self._serve_login(path)
+            return
+        if path == "/logout":
+            self._logout()
+            return
+
+        username = self._authenticated_username()
+        if username is None:
+            self._redirect("/login")
+            return
+
+        if path in ("/", "/dashboard"):
+            self._serve_dashboard(username)
+        elif path == "/customers":
+            self._serve_customer_list()
+        elif path == "/customers/new":
+            self._serve_customer_form(None)
+        elif path.startswith("/customers/") and path.endswith("/edit"):
+            record_id = path.split("/")[2]
+            self._serve_customer_form(record_id)
+        elif path == "/properties":
+            self._serve_property_list(query)
+        elif path == "/properties/new":
+            self._serve_property_form(None, query)
+        elif path.startswith("/properties/") and path.endswith("/edit"):
+            record_id = path.split("/")[2]
+            self._serve_property_form(record_id, query)
+        elif path == "/hot-tubs":
+            self._serve_hot_tub_list(query)
+        elif path == "/hot-tubs/new":
+            self._serve_hot_tub_form(None, query)
+        elif path.startswith("/hot-tubs/") and path.endswith("/edit"):
+            record_id = path.split("/")[2]
+            self._serve_hot_tub_form(record_id, query)
+        elif path == "/visits":
+            self._serve_visit_list(query)
+        elif path == "/visits/new":
+            self._serve_visit_form(None, query)
+        elif path.startswith("/visits/") and path.endswith("/edit"):
+            record_id = path.split("/")[2]
+            self._serve_visit_form(record_id, query)
+        elif path == "/health":
+            self._send_json({"status": "ok"})
+        else:
+            self._send_html(HTTPStatus.NOT_FOUND, self._page("Not found", "<p>Page not found.</p>"))
+
+    def do_POST(self) -> None:
+        """Handle authenticated form submissions and login setup."""
+        parsed_url = urlparse(self.path)
+        path = parsed_url.path
+        form = self._parse_post_form()
+
+        if path == "/login":
+            self._login(form)
+            return
+        if path == "/setup":
+            self._setup(form)
+            return
+
+        username = self._authenticated_username()
+        if username is None:
+            self._redirect("/login")
+            return
+        if not self._valid_csrf(form):
+            self._send_html(
+                HTTPStatus.BAD_REQUEST,
+                self._page("Invalid form", "<p>Invalid or expired form. Please try again.</p>"),
+            )
+            return
+
+        if path in ("/customers/save", "/customers"):
+            self._save_customer(form)
+        elif path.startswith("/customers/") and path.endswith("/delete"):
+            record_id = path.split("/")[2]
+            self._delete_record("customers", record_id, "/customers")
+        elif path in ("/properties/save", "/properties"):
+            self._save_property(form)
+        elif path.startswith("/properties/") and path.endswith("/delete"):
+            record_id = path.split("/")[2]
+            self._delete_record("properties", record_id, "/properties")
+        elif path in ("/hot-tubs/save", "/hot-tubs"):
+            self._save_hot_tub(form)
+        elif path.startswith("/hot-tubs/") and path.endswith("/delete"):
+            record_id = path.split("/")[2]
+            self._delete_record("hot_tubs", record_id, "/hot-tubs")
+        elif path in ("/visits/save", "/visits"):
+            self._save_visit(form)
+        elif path.startswith("/visits/") and path.endswith("/delete"):
+            record_id = path.split("/")[2]
+            self._delete_record("visits", record_id, "/visits")
+        else:
+            self._send_html(HTTPStatus.NOT_FOUND, self._page("Not found", "<p>Action not found.</p>"))
+
+    def _serve_login(self, path: str) -> None:
+        """Serve login or first-admin setup."""
+        if path == "/setup" and self.application.repository.has_users():
+            self._redirect("/login")
+            return
+        if path == "/login" and not self.application.repository.has_users():
+            self._redirect("/setup")
+            return
+        if self._authenticated_username() is not None:
+            self._redirect("/dashboard")
+            return
+        template_name = "setup.html" if path == "/setup" else "login.html"
+        self._send_html(HTTPStatus.OK, self._load_template(template_name))
+
+    def _setup(self, form: dict[str, list[str]]) -> None:
+        """Create the first local administrator."""
+        if self.application.repository.has_users():
+            self._send_html(HTTPStatus.CONFLICT, self._page("Setup complete", "<p>Setup is already complete.</p>"))
+            return
+        username = _first(form, "username").strip()
+        password = _first(form, "password")
+        confirmation = _first(form, "confirmation")
+        if len(username) < 3:
+            self._send_error_page("Username must contain at least 3 characters.")
+            return
+        if len(password) < 8:
+            self._send_error_page("Password must contain at least 8 characters.")
+            return
+        if password != confirmation:
+            self._send_error_page("Passwords do not match.")
+            return
+        self.application.repository.create_record(
+            "users",
+            {
+                "username": username,
+                "password_hash": hash_password(password),
+            },
+        )
+        self._login(form)
+
+    def _login(self, form: dict[str, list[str]]) -> None:
+        """Authenticate a user and create a browser session."""
+        username = _first(form, "username").strip()
+        password = _first(form, "password")
+        user = self.application.repository.find_user(username)
+        if user is None:
+            self._send_error_page("Invalid username or password.")
+            return
+        encoded_hash = str(user.get("password_hash", ""))
+        if not verify_password(password, encoded_hash):
+            self._send_error_page("Invalid username or password.")
+            return
+        token, _ = self.application.session_store.create(username)
+        self.send_response(HTTPStatus.SEE_OTHER)
+        self.send_header(
+            "Set-Cookie",
+            f"spamanager_session={token}; HttpOnly; SameSite=Lax; Path=/",
+        )
+        self.send_header("Location", "/dashboard")
+        self.end_headers()
+
+    def _logout(self) -> None:
+        """Delete the current browser session."""
+        token = self._session_token()
+        self.application.session_store.delete(token)
+        self.send_response(HTTPStatus.SEE_OTHER)
+        self.send_header(
+            "Set-Cookie",
+            "spamanager_session=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0",
+        )
+        self.send_header("Location", "/login")
+        self.end_headers()
+
+    def _serve_dashboard(self, username: str) -> None:
+        """Serve the dashboard and upcoming visit summary."""
+        today = _today_string()
+        visits = self.application.repository.list_records("visits")
+        today_visits = [
+            visit
+            for visit in visits
+            if str(visit.get("date", "")) == today
+            and str(visit.get("status", "")).lower() != "completed"
+        ]
+        upcoming_visits = [
+            visit
+            for visit in visits
+            if str(visit.get("date", "")) > today
+            and str(visit.get("status", "")).lower() != "completed"
+        ]
+        upcoming_visits.sort(key=lambda visit: (str(visit.get("date")), str(visit.get("time"))))
+
+        price_rows = "".join(
+            f"<li><strong>{html.escape(key)}</strong>: ${html.escape(value)}</li>"
+            for key, value in sorted(self.application.service_prices.items())
+        )
+        body = (
+            f"<h1>Welcome, {html.escape(username)}</h1>"
+            "<section class=\"card-grid\">"
+            f"{_summary_card('Customers', len(self.application.repository.list_records('customers')), '/customers')}"
+            f"{_summary_card('Properties', len(self.application.repository.list_records('properties')), '/properties')}"
+            f"{_summary_card('Hot tubs', len(self.application.repository.list_records('hot_tubs')), '/hot-tubs')}"
+            f"{_summary_card('Visits', len(visits), '/visits')}"
+            "</section>"
+            "<section class=\"dashboard-columns\">"
+            "<div><h2>Today's appointments</h2>"
+            f"{_visit_summary(today_visits, 'No visits scheduled today.')}</div>"
+            "<div><h2>Upcoming appointments</h2>"
+            f"{_visit_summary(upcoming_visits[:10], 'No upcoming visits.')}</div>"
+            "</section>"
+            "<section><h2>Service prices</h2><ul>"
+            f"{price_rows}</ul></section>"
+        )
+        self._send_html(HTTPStatus.OK, self._page("Dashboard", body))
+
+    def _serve_customer_list(self) -> None:
+        """Serve the customer list."""
+        customers = self.application.repository.list_records("customers")
+        rows = "".join(
+            "<tr>"
+            f"<td>{html.escape(str(customer.get('name', '')))}</td>"
+            f"<td>{html.escape(str(customer.get('phone', '')))}</td>"
+            f"<td>{html.escape(str(customer.get('status', '')))}</td>"
+            f"<td><a class=\"button secondary\" href=\"/customers/{html.escape(str(customer['id']))}/edit\">Edit</a>"
+            f"<a class=\"button secondary\" href=\"/properties?customer_id={html.escape(str(customer['id']))}\">Properties</a></td>"
+            "</tr>"
+            for customer in customers
+        )
+        body = (
+            "<div class=\"list-heading\"><h1>Customers</h1>"
+            "<a class=\"button\" href=\"/customers/new\">Add customer</a></div>"
+            "<div class=\"table-wrap\"><table><thead><tr><th>Name</th><th>Phone</th><th>Status</th><th>Actions</th></tr></thead>"
+            f"<tbody>{rows or '<tr><td colspan=\"4\">No customers yet.</td></tr>'}</tbody></table></div>"
+        )
+        self._send_html(HTTPStatus.OK, self._page("Customers", body))
+
+    def _serve_customer_form(self, record_id: Optional[str]) -> None:
+        """Serve create or edit customer form."""
+        record = self.application.repository.get_record("customers", record_id) if record_id else {}
+        if record_id and record is None:
+            self._send_error_page("Customer not found.", HTTPStatus.NOT_FOUND)
+            return
+        record = record or {}
+        body = (
+            "<div class=\"list-heading\"><h1>"
+            f"{'Edit customer' if record_id else 'Add customer'}</h1></div>"
+            "<form method=\"post\" action=\"/customers/save\" class=\"form-grid\">"
+            f"{_csrf_field(self._session())}"
+            f"<input type=\"hidden\" name=\"id\" value=\"{html.escape(str(record.get('id', '')))}\">"
+            f"{_text_field('name', 'Name', str(record.get('name', '')), True)}"
+            f"{_text_field('phone', 'Phone', str(record.get('phone', '')))}"
+            f"{_text_field('email', 'Email', str(record.get('email', '')))}"
+            f"{_text_field('preferred_contact', 'Preferred contact', str(record.get('preferred_contact', '')))}"
+            f"{_text_field('status', 'Status', str(record.get('status', '')))}"
+            f"{_text_field('referral_source', 'Referral source', str(record.get('referral_source', '')))}"
+            f"{_text_field('start_date', 'Start date', str(record.get('start_date', '')))}"
+            f"{_text_area('notes', 'Notes', str(record.get('notes', '')))}"
+            "<div class=\"form-actions\"><button type=\"submit\">Save customer</button>"
+            "<a class=\"button secondary\" href=\"/customers\">Cancel</a>"
+            f"{_delete_button('/customers', record_id)}</div></form>"
+        )
+        self._send_html(HTTPStatus.OK, self._page("Customer", body))
+
+    def _save_customer(self, form: dict[str, list[str]]) -> None:
+        """Create or update a customer record."""
+        fields = {
+            "name": _first(form, "name").strip(),
+            "phone": _first(form, "phone").strip(),
+            "email": _first(form, "email").strip(),
+            "preferred_contact": _first(form, "preferred_contact").strip(),
+            "status": _first(form, "status").strip(),
+            "referral_source": _first(form, "referral_source").strip(),
+            "start_date": _first(form, "start_date").strip(),
+            "notes": _first(form, "notes").strip(),
+        }
+        record_id = _first(form, "id").strip()
+        try:
+            if record_id:
+                self.application.repository.update_record("customers", record_id, fields)
+            else:
+                self.application.repository.create_record("customers", fields)
+        except (DataValidationError, KeyError) as error:
+            self._send_error_page(str(error))
+            return
+        self._redirect("/customers")
+
+    def _serve_property_list(self, query: dict[str, list[str]]) -> None:
+        """Serve property list, optionally filtered by customer."""
+        customer_id = _query_first(query, "customer_id")
+        properties = self.application.repository.list_records("properties")
+        if customer_id:
+            properties = [
+                prop
+                for prop in properties
+                if str(prop.get("customer_id")) == customer_id
+            ]
+        rows = "".join(
+            "<tr>"
+            f"<td>{html.escape(str(prop.get('service_address', '')))}</td>"
+            f"<td>{html.escape(str(prop.get('parking', '')))}</td>"
+            f"<td><a class=\"button secondary\" href=\"/properties/{html.escape(str(prop['id']))}/edit\">Edit</a>"
+            f"<a class=\"button secondary\" href=\"/hot-tubs?property_id={html.escape(str(prop['id']))}\">Hot tubs</a></td>"
+            "</tr>"
+            for prop in properties
+        )
+        new_link = "/properties/new"
+        if customer_id:
+            new_link += f"?customer_id={html.escape(customer_id)}"
+        body = (
+            "<div class=\"list-heading\"><h1>Properties</h1>"
+            f"<a class=\"button\" href=\"{new_link}\">Add property</a></div>"
+            "<div class=\"table-wrap\"><table><thead><tr><th>Service address</th><th>Parking</th><th>Actions</th></tr></thead>"
+            f"<tbody>{rows or '<tr><td colspan=\"3\">No properties yet.</td></tr>'}</tbody></table></div>"
+        )
+        self._send_html(HTTPStatus.OK, self._page("Properties", body))
+
+    def _serve_property_form(
+        self,
+        record_id: Optional[str],
+        query: dict[str, list[str]],
+    ) -> None:
+        """Serve create or edit property form."""
+        record = self.application.repository.get_record("properties", record_id) if record_id else {}
+        if record_id and record is None:
+            self._send_error_page("Property not found.", HTTPStatus.NOT_FOUND)
+            return
+        record = record or {}
+        customers = self.application.repository.list_records("customers")
+        if not customers:
+            self._send_error_page("Add a customer before adding a property.")
+            return
+        default_customer = str(record.get("customer_id") or _query_first(query, "customer_id") or "")
+        options = "".join(
+            "<option "
+            f"value=\"{html.escape(str(customer['id']))}\""
+            f"{' selected' if str(customer['id']) == default_customer else ''}>"
+            f"{html.escape(str(customer.get('name', '')))}</option>"
+            for customer in customers
+        )
+        body = (
+            "<div class=\"list-heading\"><h1>"
+            f"{'Edit property' if record_id else 'Add property'}</h1></div>"
+            "<form method=\"post\" action=\"/properties/save\" class=\"form-grid\">"
+            f"{_csrf_field(self._session())}"
+            f"<input type=\"hidden\" name=\"id\" value=\"{html.escape(str(record.get('id', '')))}\">"
+            f"<label>Customer<select name=\"customer_id\" required>{options}</select></label>"
+            f"{_text_field('service_address', 'Service address', str(record.get('service_address', '')), True)}"
+            f"{_text_field('gate_code', 'Gate code', str(record.get('gate_code', '')))}"
+            f"{_text_field('lockbox_code', 'Lockbox code', str(record.get('lockbox_code', '')))}"
+            f"{_text_field('pets', 'Pets', str(record.get('pets', '')))}"
+            f"{_text_field('parking', 'Parking', str(record.get('parking', '')))}"
+            f"{_text_field('water_access', 'Water access', str(record.get('water_access', '')))}"
+            f"{_text_field('power_access', 'Power access', str(record.get('power_access', '')))}"
+            f"{_text_area('notes', 'Notes', str(record.get('notes', '')))}"
+            "<div class=\"form-actions\"><button type=\"submit\">Save property</button>"
+            "<a class=\"button secondary\" href=\"/properties\">Cancel</a>"
+            f"{_delete_button('/properties', record_id)}</div></form>"
+        )
+        self._send_html(HTTPStatus.OK, self._page("Property", body))
+
+    def _save_property(self, form: dict[str, list[str]]) -> None:
+        """Create or update a property record."""
+        fields = {
+            "customer_id": _first(form, "customer_id").strip(),
+            "service_address": _first(form, "service_address").strip(),
+            "gate_code": _first(form, "gate_code").strip(),
+            "lockbox_code": _first(form, "lockbox_code").strip(),
+            "pets": _first(form, "pets").strip(),
+            "parking": _first(form, "parking").strip(),
+            "water_access": _first(form, "water_access").strip(),
+            "power_access": _first(form, "power_access").strip(),
+            "notes": _first(form, "notes").strip(),
+        }
+        record_id = _first(form, "id").strip()
+        try:
+            if record_id:
+                self.application.repository.update_record("properties", record_id, fields)
+            else:
+                self.application.repository.create_record("properties", fields)
+        except (DataValidationError, KeyError) as error:
+            self._send_error_page(str(error))
+            return
+        self._redirect(f"/properties?customer_id={fields['customer_id']}")
+
+    def _serve_hot_tub_list(self, query: dict[str, list[str]]) -> None:
+        """Serve hot-tub list, optionally filtered by property."""
+        property_id = _query_first(query, "property_id")
+        hot_tubs = self.application.repository.list_records("hot_tubs")
+        if property_id:
+            hot_tubs = [tub for tub in hot_tubs if str(tub.get("property_id")) == property_id]
+        rows = "".join(
+            "<tr>"
+            f"<td>{html.escape(str(tub.get('make', '')))}</td>"
+            f"<td>{html.escape(str(tub.get('model', '')))}</td>"
+            f"<td>{html.escape(str(tub.get('serial_number', '')))}</td>"
+            f"<td><a class=\"button secondary\" href=\"/hot-tubs/{html.escape(str(tub['id']))}/edit\">Edit</a>"
+            f"<a class=\"button secondary\" href=\"/visits?hot_tub_id={html.escape(str(tub['id']))}\">Visits</a></td>"
+            "</tr>"
+            for tub in hot_tubs
+        )
+        new_link = "/hot-tubs/new"
+        if property_id:
+            new_link += f"?property_id={html.escape(property_id)}"
+        body = (
+            "<div class=\"list-heading\"><h1>Hot tubs</h1>"
+            f"<a class=\"button\" href=\"{new_link}\">Add hot tub</a></div>"
+            "<div class=\"table-wrap\"><table><thead><tr><th>Make</th><th>Model</th><th>Serial</th><th>Actions</th></tr></thead>"
+            f"<tbody>{rows or '<tr><td colspan=\"4\">No hot tubs yet.</td></tr>'}</tbody></table></div>"
+        )
+        self._send_html(HTTPStatus.OK, self._page("Hot tubs", body))
+
+    def _serve_hot_tub_form(
+        self,
+        record_id: Optional[str],
+        query: dict[str, list[str]],
+    ) -> None:
+        """Serve create or edit hot-tub form."""
+        record = self.application.repository.get_record("hot_tubs", record_id) if record_id else {}
+        if record_id and record is None:
+            self._send_error_page("Hot tub not found.", HTTPStatus.NOT_FOUND)
+            return
+        record = record or {}
+        properties = self.application.repository.list_records("properties")
+        if not properties:
+            self._send_error_page("Add a property before adding a hot tub.")
+            return
+        default_property = str(record.get("property_id") or _query_first(query, "property_id") or "")
+        options = "".join(
+            "<option "
+            f"value=\"{html.escape(str(prop['id']))}\""
+            f"{' selected' if str(prop['id']) == default_property else ''}>"
+            f"{html.escape(str(prop.get('service_address', '')))}</option>"
+            for prop in properties
+        )
+        body = (
+            "<div class=\"list-heading\"><h1>"
+            f"{'Edit hot tub' if record_id else 'Add hot tub'}</h1></div>"
+            "<form method=\"post\" action=\"/hot-tubs/save\" class=\"form-grid\">"
+            f"{_csrf_field(self._session())}"
+            f"<input type=\"hidden\" name=\"id\" value=\"{html.escape(str(record.get('id', '')))}\">"
+            f"<label>Property<select name=\"property_id\" required>{options}</select></label>"
+            f"{_text_field('make', 'Make', str(record.get('make', '')))}"
+            f"{_text_field('model', 'Model', str(record.get('model', '')))}"
+            f"{_text_field('serial_number', 'Serial number', str(record.get('serial_number', '')))}"
+            f"{_text_field('year', 'Year', str(record.get('year', '')))}"
+            f"{_text_field('gallons', 'Gallons', str(record.get('gallons', '')))}"
+            f"{_text_field('sanitizer_type', 'Sanitizer type', str(record.get('sanitizer_type', '')))}"
+            f"{_text_field('cover_size', 'Cover size', str(record.get('cover_size', '')))}"
+            f"{_text_field('warranty_details', 'Warranty details', str(record.get('warranty_details', '')))}"
+            f"{_text_area('notes', 'Notes', str(record.get('notes', '')))}"
+            "<div class=\"form-actions\"><button type=\"submit\">Save hot tub</button>"
+            "<a class=\"button secondary\" href=\"/hot-tubs\">Cancel</a>"
+            f"{_delete_button('/hot-tubs', record_id)}</div></form>"
+        )
+        self._send_html(HTTPStatus.OK, self._page("Hot tub", body))
+
+    def _save_hot_tub(self, form: dict[str, list[str]]) -> None:
+        """Create or update a hot-tub record."""
+        fields = {
+            "property_id": _first(form, "property_id").strip(),
+            "make": _first(form, "make").strip(),
+            "model": _first(form, "model").strip(),
+            "serial_number": _first(form, "serial_number").strip(),
+            "year": _first(form, "year").strip(),
+            "gallons": _first(form, "gallons").strip(),
+            "sanitizer_type": _first(form, "sanitizer_type").strip(),
+            "cover_size": _first(form, "cover_size").strip(),
+            "warranty_details": _first(form, "warranty_details").strip(),
+            "notes": _first(form, "notes").strip(),
+        }
+        record_id = _first(form, "id").strip()
+        try:
+            if record_id:
+                self.application.repository.update_record("hot_tubs", record_id, fields)
+            else:
+                self.application.repository.create_record("hot_tubs", fields)
+        except (DataValidationError, KeyError) as error:
+            self._send_error_page(str(error))
+            return
+        self._redirect(f"/hot-tubs?property_id={fields['property_id']}")
+
+    def _serve_visit_list(self, query: dict[str, list[str]]) -> None:
+        """Serve visit history, optionally filtered by hot tub."""
+        hot_tub_id = _query_first(query, "hot_tub_id")
+        visits = self.application.repository.list_records("visits")
+        if hot_tub_id:
+            visits = [visit for visit in visits if str(visit.get("hot_tub_id")) == hot_tub_id]
+        visits.sort(
+            key=lambda visit: (str(visit.get("date", "")), str(visit.get("time", ""))),
+            reverse=True,
+        )
+        rows = "".join(
+            "<tr>"
+            f"<td>{html.escape(str(visit.get('date', '')))}</td>"
+            f"<td>{html.escape(str(visit.get('time', '')))}</td>"
+            f"<td>{html.escape(str(visit.get('status', '')))}</td>"
+            f"<td><a class=\"button secondary\" href=\"/visits/{html.escape(str(visit['id']))}/edit\">Edit</a></td>"
+            "</tr>"
+            for visit in visits
+        )
+        new_link = "/visits/new"
+        if hot_tub_id:
+            new_link += f"?hot_tub_id={html.escape(hot_tub_id)}"
+        body = (
+            "<div class=\"list-heading\"><h1>Visits</h1>"
+            f"<a class=\"button\" href=\"{new_link}\">Add visit</a></div>"
+            "<div class=\"table-wrap\"><table><thead><tr><th>Date</th><th>Time</th><th>Status</th><th>Actions</th></tr></thead>"
+            f"<tbody>{rows or '<tr><td colspan=\"4\">No visits yet.</td></tr>'}</tbody></table></div>"
+        )
+        self._send_html(HTTPStatus.OK, self._page("Visits", body))
+
+    def _serve_visit_form(
+        self,
+        record_id: Optional[str],
+        query: dict[str, list[str]],
+    ) -> None:
+        """Serve a phone-first visit create or edit form."""
+        record = self.application.repository.get_record("visits", record_id) if record_id else {}
+        if record_id and record is None:
+            self._send_error_page("Visit not found.", HTTPStatus.NOT_FOUND)
+            return
+        record = record or {}
+        hot_tubs = self.application.repository.list_records("hot_tubs")
+        if not hot_tubs:
+            self._send_error_page("Add a property and hot tub before adding a visit.")
+            return
+        default_hot_tub = str(record.get("hot_tub_id") or _query_first(query, "hot_tub_id") or "")
+        hot_tub_options = "".join(
+            "<option "
+            f"value=\"{html.escape(str(tub['id']))}\""
+            f"{' selected' if str(tub['id']) == default_hot_tub else ''}>"
+            f"{html.escape(str(tub.get('make', ''))) } "
+            f"{html.escape(str(tub.get('model', '')))}</option>"
+            for tub in hot_tubs
+        )
+
+        if not record_id and default_hot_tub:
+            previous_visit = self._previous_visit(default_hot_tub)
+            if previous_visit:
+                record = {
+                    "hot_tub_id": default_hot_tub,
+                    "date": _today_string(),
+                    "time": "",
+                    "status": "Scheduled",
+                    "water_readings": previous_visit.get("water_readings", ""),
+                    "chemical_notes": previous_visit.get("chemical_notes", ""),
+                    "work_notes": "",
+                    "task_checklist": previous_visit.get("task_checklist", ""),
+                }
+
+        status_values = ("Scheduled", "In progress", "Completed", "Cancelled")
+        status_options = "".join(
+            "<option "
+            f"value=\"{html.escape(status)}\""
+            f"{' selected' if str(record.get('status', 'Scheduled')) == status else ''}>"
+            f"{html.escape(status)}</option>"
+            for status in status_values
+        )
+        body = (
+            "<div class=\"list-heading\"><h1>"
+            f"{'Edit visit' if record_id else 'Add visit'}</h1></div>"
+            "<form method=\"post\" action=\"/visits/save\" class=\"form-grid visit-form\">"
+            f"{_csrf_field(self._session())}"
+            f"<input type=\"hidden\" name=\"id\" value=\"{html.escape(str(record.get('id', '')))}\">"
+            f"<label>Hot tub<select name=\"hot_tub_id\" required>{hot_tub_options}</select></label>"
+            f"{_text_field('date', 'Date', str(record.get('date', _today_string())), True)}"
+            f"{_text_field('time', 'Time', str(record.get('time', '')))}"
+            f"<label>Status<select name=\"status\">{status_options}</select></label>"
+            f"{_text_area('water_readings', 'Water readings', str(record.get('water_readings', '')))}"
+            f"{_text_area('chemical_notes', 'Chemical notes', str(record.get('chemical_notes', '')))}"
+            f"{_text_area('work_notes', 'Work notes', str(record.get('work_notes', '')))}"
+            f"{_text_area('task_checklist', 'Task checklist (one task per line)', str(record.get('task_checklist', '')))}"
+            "<div class=\"form-actions\"><button type=\"submit\">Save visit</button>"
+            "<a class=\"button secondary\" href=\"/visits\">Cancel</a>"
+            f"{_delete_button('/visits', record_id)}</div></form>"
+        )
+        self._send_html(HTTPStatus.OK, self._page("Visit", body))
+
+    def _save_visit(self, form: dict[str, list[str]]) -> None:
+        """Create or update a timestamped visit without overwriting history."""
+        hot_tub_id = _first(form, "hot_tub_id").strip()
+        hot_tub = self.application.repository.get_record("hot_tubs", hot_tub_id)
+        if hot_tub is None:
+            self._send_error_page("Hot tub not found.")
+            return
+        property_id = str(hot_tub.get("property_id", ""))
+        prop = self.application.repository.get_record("properties", property_id)
+        if prop is None:
+            self._send_error_page("Property not found.")
+            return
+        customer_id = str(prop.get("customer_id", ""))
+        fields = {
+            "hot_tub_id": hot_tub_id,
+            "property_id": property_id,
+            "customer_id": customer_id,
+            "date": _first(form, "date").strip(),
+            "time": _first(form, "time").strip(),
+            "status": _first(form, "status").strip(),
+            "water_readings": _first(form, "water_readings").strip(),
+            "chemical_notes": _first(form, "chemical_notes").strip(),
+            "work_notes": _first(form, "work_notes").strip(),
+            "task_checklist": _first(form, "task_checklist").strip(),
+            "timestamp": _utc_timestamp(),
+        }
+        record_id = _first(form, "id").strip()
+        try:
+            if record_id:
+                existing = self.application.repository.get_record("visits", record_id)
+                if existing is None:
+                    raise KeyError("Visit not found")
+                fields["timestamp"] = str(existing.get("timestamp") or fields["timestamp"])
+                self.application.repository.update_record("visits", record_id, fields)
+            else:
+                self.application.repository.create_record("visits", fields)
+        except (DataValidationError, KeyError) as error:
+            self._send_error_page(str(error))
+            return
+        self._redirect(f"/visits?hot_tub_id={hot_tub_id}")
+
+    def _previous_visit(self, hot_tub_id: str) -> Optional[dict[str, object]]:
+        """Return the newest prior visit for prefill, never as an update target."""
+        visits = [
+            visit
+            for visit in self.application.repository.list_records("visits")
+            if str(visit.get("hot_tub_id")) == hot_tub_id
+        ]
+        visits.sort(
+            key=lambda visit: (
+                str(visit.get("timestamp", "")),
+                str(visit.get("date", "")),
+                str(visit.get("time", "")),
+            ),
+            reverse=True,
+        )
+        if visits:
+            return visits[0]
+        return None
+
+    def _delete_record(
+        self,
+        entity_name: str,
+        record_id: str,
+        redirect_path: str,
+    ) -> None:
+        """Delete a record with child relationship protection."""
+        try:
+            self.application.repository.delete_record(entity_name, record_id)
+        except (DataValidationError, KeyError) as error:
+            self._send_error_page(str(error))
+            return
+        self._redirect(redirect_path)
+
+    def _authenticated_username(self) -> Optional[str]:
+        """Return the username for a live session."""
+        token = self._session_token()
+        session = self.application.session_store.get(token)
+        if session is None:
+            return None
+        return session.username
+
+    def _session_token(self) -> str:
+        """Return the session token from the request cookie."""
+        cookie_header = self.headers.get("Cookie", "")
+        for cookie_part in cookie_header.split(";"):
+            name, separator, value = cookie_part.strip().partition("=")
+            if separator and name == "spamanager_session":
+                return value
+        return ""
+
+    def _session(self) -> Optional[object]:
+        """Return the live session object for CSRF checks."""
+        return self.application.session_store.get(self._session_token())
+
+    def _valid_csrf(self, form: dict[str, list[str]]) -> bool:
+        """Compare submitted CSRF token with the live session token."""
+        session = self._session()
+        if session is None:
+            return False
+        submitted_token = _first(form, "csrf_token")
+        return bool(submitted_token) and secrets.compare_digest(
+            submitted_token,
+            getattr(session, "csrf_token"),
+        )
+
+    def _parse_post_form(self) -> dict[str, list[str]]:
+        """Parse a bounded URL-encoded form request."""
+        content_length_text = self.headers.get("Content-Length", "0")
+        try:
+            content_length = int(content_length_text)
+        except ValueError:
+            return {}
+        if content_length > 1_000_000:
+            return {}
+        request_body = self.rfile.read(content_length)
+        return parse_qs(request_body.decode("utf-8"), keep_blank_values=True)
+
+    def _send_error_page(
+        self,
+        message: str,
+        status: HTTPStatus = HTTPStatus.BAD_REQUEST,
+    ) -> None:
+        """Send a validated, escaped error page."""
+        body = f"<p>{html.escape(message)}</p><p><a class=\"button secondary\" href=\"javascript:history.back()\">Go back</a></p>"
+        self._send_html(status, self._page("Error", body))
+
+    def _send_json(self, payload: dict[str, object]) -> None:
+        """Send a JSON response."""
+        import json
+
+        encoded_payload = json.dumps(payload).encode("utf-8")
+        self.send_response(HTTPStatus.OK)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(encoded_payload)))
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.end_headers()
+        self.wfile.write(encoded_payload)
+
+    def _serve_stylesheet(self) -> None:
+        """Serve the static stylesheet."""
+        stylesheet = STATIC_DIRECTORY / "styles.css"
+        if not stylesheet.exists():
+            self.send_error(HTTPStatus.NOT_FOUND)
+            return
+        encoded_stylesheet = stylesheet.read_bytes()
+        self.send_response(HTTPStatus.OK)
+        self.send_header("Content-Type", "text/css; charset=utf-8")
+        self.send_header("Content-Length", str(len(encoded_stylesheet)))
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.end_headers()
+        self.wfile.write(encoded_stylesheet)
+
+    def _send_html(self, status: HTTPStatus, body: str) -> None:
+        """Send an HTML response with basic security headers."""
+        encoded_body = body.encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(encoded_body)))
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header(
+            "Content-Security-Policy",
+            "default-src 'self'; style-src 'self'; script-src 'none'; frame-ancestors 'none'",
+        )
+        self.end_headers()
+        self.wfile.write(encoded_body)
+
+    def _redirect(self, location: str) -> None:
+        """Send a safe see-other redirect."""
+        self.send_response(HTTPStatus.SEE_OTHER)
+        self.send_header("Location", location)
+        self.end_headers()
+
+    def _load_template(self, template_name: str) -> str:
+        """Load and render a public HTML template."""
+        template_path = TEMPLATES_DIRECTORY / template_name
+        if not template_path.exists():
+            return self._page("Error", "<p>Template not found.</p>")
+        return template_path.read_text(encoding="utf-8")
+
+    def _page(self, title: str, content: str) -> str:
+        """Render the authenticated application shell."""
+        template_path = TEMPLATES_DIRECTORY / "base.html"
+        if template_path.exists():
+            template = template_path.read_text(encoding="utf-8")
+        else:
+            template = (
+                "<!doctype html><html><head><meta charset=\"utf-8\"><title>{{TITLE}}</title>"
+                "<link rel=\"stylesheet\" href=\"/static/styles.css\"></head>"
+                "<body><main>{{CONTENT}}</main></body></html>"
+            )
+        return template.replace("{{TITLE}}", html.escape(title)).replace("{{CONTENT}}", content)
+
+
+def _first(form: dict[str, list[str]], name: str) -> str:
+    """Return the first form value or an empty string."""
+    values = form.get(name)
+    if not values:
+        return ""
+    return values[0]
+
+
+def _query_first(query: dict[str, list[str]], name: str) -> str:
+    """Return the first query-string value or an empty string."""
+    values = query.get(name)
+    if not values:
+        return ""
+    return values[0]
+
+
+def _today_string() -> str:
+    """Return today's ISO date."""
+    from datetime import date
+
+    return date.today().isoformat()
+
+
+def _utc_timestamp() -> str:
+    """Return an ISO-8601 UTC timestamp."""
+    from datetime import datetime, timezone
+
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def _summary_card(title: str, count: int, link: str) -> str:
+    """Render a dashboard summary card."""
+    return (
+        f"<a class=\"summary-card\" href=\"{html.escape(link)}\">"
+        f"<strong>{html.escape(str(count))}</strong><span>{html.escape(title)}</span></a>"
+    )
+
+
+def _visit_summary(visits: list[dict[str, object]], empty_message: str) -> str:
+    """Render a compact visit summary list."""
+    if not visits:
+        return f"<p>{html.escape(empty_message)}</p>"
+    items = "".join(
+        "<li>"
+        f"<strong>{html.escape(str(visit.get('time', '')))}</strong> "
+        f"{html.escape(str(visit.get('status', '')))} "
+        f"<a href=\"/visits/{html.escape(str(visit['id']))}/edit\">Edit</a>"
+        "</li>"
+        for visit in visits
+    )
+    return f"<ul class=\"compact-list\">{items}</ul>"
+
+
+def _csrf_field(session: object) -> str:
+    """Render a hidden CSRF field."""
+    if session is None:
+        return ""
+    return (
+        "<input type=\"hidden\" name=\"csrf_token\" value=\""
+        f"{html.escape(str(getattr(session, 'csrf_token', '')))}\">"
+    )
+
+
+def _text_field(
+    name: str,
+    label: str,
+    value: str,
+    required: bool = False,
+) -> str:
+    """Render a text input with label."""
+    required_attribute = " required" if required else ""
+    return (
+        f"<label>{html.escape(label)}"
+        f"<input type=\"text\" name=\"{html.escape(name)}\" "
+        f"value=\"{html.escape(value)}\"{required_attribute}></label>"
+    )
+
+
+def _text_area(name: str, label: str, value: str) -> str:
+    """Render a labeled text area."""
+    return (
+        f"<label>{html.escape(label)}"
+        f"<textarea name=\"{html.escape(name)}\" rows=\"5\">"
+        f"{html.escape(value)}</textarea></label>"
+    )
+
+
+def _delete_button(base_path: str, record_id: Optional[str]) -> str:
+    """Render a delete form button when editing an existing record."""
+    if not record_id:
+        return ""
+    return (
+        "<button type=\"submit\" formmethod=\"post\" "
+        f"formaction=\"{html.escape(base_path)}/{html.escape(record_id)}/delete\" "
+        "class=\"danger\">Delete</button>"
+    )
+
+
+def make_server(application: SpaManagerApplication) -> ThreadingHTTPServer:
+    """Build a configured HTTP server."""
+    SpaManagerHandler.application = application
+    return ThreadingHTTPServer(
+        (application.settings.host, application.settings.port),
+        SpaManagerHandler,
+    )

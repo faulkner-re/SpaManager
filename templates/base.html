@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#12372a">
+  <title>{{TITLE}} - SpaManager</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <nav class="app-nav" aria-label="Main navigation">
+    <a class="brand" href="/dashboard">SpaManager</a>
+    <div class="nav-links">
+      <a href="/dashboard">Dashboard</a>
+      <a href="/customers">Customers</a>
+      <a href="/properties">Properties</a>
+      <a href="/hot-tubs">Hot tubs</a>
+      <a href="/visits">Visits</a>
+      <a href="/logout">Log out</a>
+    </div>
+  </nav>
+  <main class="app-main">
+    {{CONTENT}}
+  </main>
+</body>
+</html>

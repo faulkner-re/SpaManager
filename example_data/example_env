@@ -1,0 +1,6 @@
+SPAMANAGER_HOST=127.0.0.1
+SPAMANAGER_PORT=8080
+SPAMANAGER_DATA_DIRECTORY=data
+SPAMANAGER_SESSION_MINUTES=480
+# Generate with: python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+SPAMANAGER_DATA_KEY=
