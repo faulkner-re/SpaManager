@@ -67,7 +67,10 @@ class JsonRepositoryTests(unittest.TestCase):
             "properties",
             {
                 "customer_id": customer["id"],
-                "service_address": "123 Water Way",
+                "street_address": "123 Water Way",
+                "city": "Issaquah",
+                "state": "WA",
+                "zip_code": "98027",
                 "access_code": "Gate-123",
             },
         )
@@ -100,7 +103,10 @@ class JsonRepositoryTests(unittest.TestCase):
             str(prop["id"]),
             {
                 "customer_id": second_customer["id"],
-                "service_address": "123 Water Way",
+                "street_address": "123 Water Way",
+                "city": "Issaquah",
+                "state": "WA",
+                "zip_code": "98027",
             },
         )
 
@@ -122,7 +128,10 @@ class JsonRepositoryTests(unittest.TestCase):
             "properties",
             {
                 "customer_id": customer["id"],
-                "service_address": "123 Water Way",
+                "street_address": "123 Water Way",
+                "city": "Issaquah",
+                "state": "WA",
+                "zip_code": "98027",
                 "access_code": "Gate-123 / Lock-456",
             },
         )
@@ -144,7 +153,10 @@ class JsonRepositoryTests(unittest.TestCase):
             "properties",
             {
                 "customer_id": customer["id"],
-                "service_address": "123 Water Way",
+                "street_address": "123 Water Way",
+                "city": "Issaquah",
+                "state": "WA",
+                "zip_code": "98027",
                 "pets": True,
                 "pets_note": "Two small dogs",
                 "water_access": True,
@@ -161,6 +173,64 @@ class JsonRepositoryTests(unittest.TestCase):
         self.assertEqual(loaded["water_access_note"], "Spigot behind house")
         self.assertFalse(loaded["power_access"])
         self.assertEqual(loaded["power_access_note"], "")
+
+    def test_property_address_fields(self) -> None:
+        customer = self.repository.create_record(
+            "customers",
+            {"first_name": "Alex", "last_name": "Customer"},
+        )
+        prop = self.repository.create_record(
+            "properties",
+            {
+                "customer_id": customer["id"],
+                "street_address": "123 Water Way",
+                "street_address_2": "Suite 4",
+                "city": "Issaquah",
+                "state": "WA",
+                "zip_code": "98027-1234",
+            },
+        )
+        loaded = self.repository.get_record("properties", str(prop["id"]))
+        self.assertEqual(loaded["street_address"], "123 Water Way")
+        self.assertEqual(loaded["street_address_2"], "Suite 4")
+        self.assertEqual(loaded["city"], "Issaquah")
+        self.assertEqual(loaded["state"], "WA")
+        self.assertEqual(loaded["zip_code"], "98027-1234")
+
+        with self.assertRaises(DataValidationError):
+            self.repository.create_record(
+                "properties",
+                {
+                    "customer_id": customer["id"],
+                    "street_address": "123 Water Way",
+                    "city": "Issaquah",
+                    "state": "WA",
+                    "zip_code": "invalid",
+                },
+            )
+
+    def test_legacy_property_address_is_readable(self) -> None:
+        customer = self.repository.create_record(
+            "customers",
+            {"first_name": "Alex", "last_name": "Customer"},
+        )
+        property_directory = self.data_directory / "properties"
+        legacy_record = {
+            "id": "legacy-property",
+            "schema_version": 1,
+            "customer_id": customer["id"],
+            "service_address": "123 Water Way",
+            "created_at": "2026-12-12T00:00:00+00:00",
+            "updated_at": "2026-12-12T00:00:00+00:00",
+        }
+        (property_directory / "legacy-property.json").write_text(
+            json.dumps(legacy_record),
+            encoding="utf-8",
+        )
+
+        prop = self.repository.get_record("properties", "legacy-property")
+        self.assertEqual(prop["street_address"], "123 Water Way")
+        self.assertEqual(prop["state"], "WA")
 
     def test_malformed_json_is_reported(self) -> None:
         customer_directory = self.data_directory / "customers"
@@ -247,7 +317,10 @@ class JsonRepositoryTests(unittest.TestCase):
             "properties",
             {
                 "customer_id": customer["id"],
-                "service_address": "123 Water Way",
+                "street_address": "123 Water Way",
+                "city": "Issaquah",
+                "state": "WA",
+                "zip_code": "98027",
             },
         )
         hot_tub = self.repository.create_record(
@@ -291,7 +364,10 @@ class JsonRepositoryTests(unittest.TestCase):
             "properties",
             {
                 "customer_id": customer["id"],
-                "service_address": "123 Water Way",
+                "street_address": "123 Water Way",
+                "city": "Issaquah",
+                "state": "WA",
+                "zip_code": "98027",
             },
         )
         with self.assertRaises(DataValidationError):
