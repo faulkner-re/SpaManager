@@ -216,12 +216,34 @@ class JsonRepositoryTests(unittest.TestCase):
         self.assertEqual(customer["first_name"], "Alex")
         self.assertEqual(customer["last_name"], "Customer")
 
+    def test_customer_lead_status_validation(self) -> None:
+        with self.assertRaises(DataValidationError):
+            self.repository.create_record(
+                "customers",
+                {
+                    "first_name": "Alex",
+                    "last_name": "Customer",
+                    "lead_status": "Unknown",
+                },
+            )
+
+        customer = self.repository.create_record(
+            "customers",
+            {
+                "first_name": "Alex",
+                "last_name": "Customer",
+                "lead_status": "Active Customer",
+            },
+        )
+        self.assertEqual(customer["lead_status"], "Active Customer")
+
     def test_legacy_customer_name_is_readable(self) -> None:
         customer_directory = self.data_directory / "customers"
         legacy_record = {
             "id": "legacy-customer",
             "schema_version": 1,
             "name": "Mat",
+            "status": "Lead",
             "created_at": "2026-12-12T00:00:00+00:00",
             "updated_at": "2026-12-12T00:00:00+00:00",
         }
@@ -237,6 +259,7 @@ class JsonRepositoryTests(unittest.TestCase):
             if customer["id"] == "legacy-customer"
         )
         self.assertEqual(legacy_customer["first_name"], "Mat")
+        self.assertEqual(legacy_customer["lead_status"], "Lead")
 
     def test_visit_date_and_time_validation(self) -> None:
         customer = self.repository.create_record(

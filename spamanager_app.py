@@ -33,6 +33,18 @@ REFERRAL_SOURCES = (
     "Instagram",
     "Other",
 )
+BILLING_PREFERENCES = (
+    "Cash",
+    "Check",
+    "ACH",
+    "Other",
+)
+LEAD_STATUSES = (
+    "Lead",
+    "Active Customer",
+    "Inactive Customer",
+    "Do Not Contact",
+)
 
 
 class ApplicationSettings:
@@ -362,7 +374,7 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
             "<tr>"
             f"<td>{html.escape(_customer_display_name(customer))}</td>"
             f"<td>{html.escape(str(customer.get('phone', '')))}</td>"
-            f"<td>{html.escape(str(customer.get('status', '')))}</td>"
+            f"<td>{html.escape(str(customer.get('lead_status', customer.get('status', ''))))}</td>"
             f"<td><a class=\"button secondary\" href=\"/customers/{html.escape(str(customer['id']))}/edit\">Edit</a>"
             f"<a class=\"button secondary\" href=\"/properties?customer_id={html.escape(str(customer['id']))}\">Properties</a></td>"
             "</tr>"
@@ -391,6 +403,14 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
             f"{html.escape(option)}</option>"
             for option in REFERRAL_SOURCES
         )
+        lead_status = str(record.get("lead_status", record.get("status", "")))
+        lead_status_options = "".join(
+            "<option "
+            f"value=\"{html.escape(option)}\""
+            f"{' selected' if lead_status == option else ''}>"
+            f"{html.escape(option)}</option>"
+            for option in LEAD_STATUSES
+        )
         body = (
             "<div class=\"list-heading\"><h1>"
             f"{'Edit customer' if record_id else 'Add customer'}</h1></div>"
@@ -402,7 +422,9 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
             f"{_phone_field('phone', 'Phone Number', str(record.get('phone', '')))}"
             f"{_email_field('email', 'Email', str(record.get('email', '')))}"
             f"{_text_field('preferred_contact', 'Preferred contact', str(record.get('preferred_contact', '')))}"
-            f"{_text_field('status', 'Status', str(record.get('status', '')))}"
+            f"<label>Lead Status<select name=\"lead_status\">"
+            "<option value=\"\">Select a status</option>"
+            f"{lead_status_options}</select></label>"
             f"<label>Referral Source<select name=\"referral_source\">"
             "<option value=\"\">Select a source</option>"
             f"{referral_options}</select></label>"
@@ -421,6 +443,7 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
         phone = _first(form, "phone").strip()
         email = _first(form, "email").strip()
         referral_source = _first(form, "referral_source").strip()
+        lead_status = _first(form, "lead_status").strip()
         start_date = _first(form, "start_date").strip()
         if not first_name or not last_name:
             self._send_error_page("First Name and Last Name are required.")
@@ -434,6 +457,9 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
         if referral_source and referral_source not in REFERRAL_SOURCES:
             self._send_error_page("Select a valid referral source.")
             return
+        if lead_status and lead_status not in LEAD_STATUSES:
+            self._send_error_page("Select a valid lead status.")
+            return
         if start_date and not _is_valid_iso_date(start_date):
             self._send_error_page("Start Date must use a valid date.")
             return
@@ -444,7 +470,7 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
             "phone": phone,
             "email": email,
             "preferred_contact": _first(form, "preferred_contact").strip(),
-            "status": _first(form, "status").strip(),
+            "lead_status": lead_status,
             "referral_source": referral_source,
             "start_date": start_date,
             "notes": _first(form, "notes").strip(),

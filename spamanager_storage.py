@@ -26,6 +26,14 @@ REFERRAL_SOURCES = frozenset(
         "Other",
     }
 )
+LEAD_STATUSES = frozenset(
+    {
+        "Lead",
+        "Active Customer",
+        "Inactive Customer",
+        "Do Not Contact",
+    }
+)
 ENTITY_NAMES = frozenset(
     {
         "customers",
@@ -251,6 +259,9 @@ class JsonRepository:
             referral_source = record.get("referral_source")
             if referral_source not in ("", None) and referral_source not in REFERRAL_SOURCES:
                 raise DataValidationError("Referral Source is invalid")
+            lead_status = record.get("lead_status")
+            if lead_status not in ("", None) and lead_status not in LEAD_STATUSES:
+                raise DataValidationError("Lead Status is invalid")
             start_date = record.get("start_date")
             if start_date not in ("", None):
                 if not isinstance(start_date, str) or not _is_valid_iso_date(start_date):
@@ -448,6 +459,11 @@ def _normalize_customer_record(record: dict[str, object]) -> dict[str, object]:
     normalized["first_name"] = first_name
     normalized["last_name"] = last_name
     normalized["name"] = f"{first_name} {last_name}".strip()
+    normalized["lead_status"] = str(
+        normalized.get("lead_status")
+        or normalized.get("status")
+        or ""
+    ).strip()
     return normalized
 
 
