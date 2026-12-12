@@ -4,11 +4,11 @@ After=network.target
 
 [Service]
 Type=simple
-User=spamanager
-Group=spamanager
-WorkingDirectory=/opt/spamanager
-EnvironmentFile=/opt/spamanager/.env
-ExecStart=/opt/spamanager/.venv/bin/python /opt/spamanager/app.py
+User=spa_manager
+Group=spa_manager
+WorkingDirectory=/opt/spa_manager
+EnvironmentFile=/opt/spa_manager/.env
+ExecStart=/opt/spa_manager/.venv/bin/python /opt/spa_manager/app.py
 Restart=on-failure
 RestartSec=5
 NoNewPrivileges=true

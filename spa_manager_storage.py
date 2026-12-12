@@ -13,7 +13,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterator, Optional
 
-from spamanager_security import SecretManager
+from spa_manager_security import SecretManager
 
 
 SCHEMA_VERSION = 1

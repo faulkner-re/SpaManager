@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import tempfile
 import threading
 import unittest
@@ -10,21 +11,22 @@ from pathlib import Path
 
 from cryptography.fernet import Fernet
 
-from spamanager_app import (
+from spa_manager_app import (
     ApplicationSettings,
     SpaManagerApplication,
     _customer_context_card,
     _property_customer_name,
+    load_settings,
     load_service_prices,
     make_server,
 )
-from spamanager_security import (
+from spa_manager_security import (
     SecretManager,
     SessionStore,
     hash_password,
     verify_password,
 )
-from spamanager_storage import (
+from spa_manager_storage import (
     DataValidationError,
     JsonRepository,
 )
@@ -666,6 +668,34 @@ class JsonRepositoryTests(unittest.TestCase):
         prices = load_service_prices(sku_file)
         self.assertEqual(prices["HOURLY_SERVICE"], "25")
         self.assertEqual(prices["BASIC_SERVICE"], "75")
+
+    def test_spa_manager_environment_names(self) -> None:
+        environment_names = (
+            "SPA_MANAGER_HOST",
+            "SPA_MANAGER_PORT",
+            "SPA_MANAGER_DATA_DIRECTORY",
+            "SPA_MANAGER_SESSION_MINUTES",
+        )
+        previous_environment = {
+            name: os.environ.get(name)
+            for name in environment_names
+        }
+        try:
+            os.environ["SPA_MANAGER_HOST"] = "127.0.0.2"
+            os.environ["SPA_MANAGER_PORT"] = "8090"
+            os.environ["SPA_MANAGER_DATA_DIRECTORY"] = "test-data"
+            os.environ["SPA_MANAGER_SESSION_MINUTES"] = "30"
+            settings = load_settings()
+            self.assertEqual(settings.host, "127.0.0.2")
+            self.assertEqual(settings.port, 8090)
+            self.assertEqual(settings.session_lifetime_seconds, 1800)
+            self.assertTrue(settings.data_directory.name == "test-data")
+        finally:
+            for name, previous_value in previous_environment.items():
+                if previous_value is None:
+                    os.environ.pop(name, None)
+                else:
+                    os.environ[name] = previous_value
 
 
 class HttpApplicationTests(unittest.TestCase):
