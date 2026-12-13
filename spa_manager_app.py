@@ -823,11 +823,15 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
         hot_tubs = self.application.repository.list_records("hot_tubs")
         if property_id:
             hot_tubs = [tub for tub in hot_tubs if str(tub.get("property_id")) == property_id]
+        properties = {
+            str(prop["id"]): str(prop.get("visit_frequency", ""))
+            for prop in self.application.repository.list_records("properties")
+        }
         rows = "".join(
             "<tr>"
             f"<td>{html.escape(_hot_tub_display_name(tub))}</td>"
             f"<td>{html.escape(str(tub.get('model', '')))}</td>"
-            f"<td>{html.escape(str(tub.get('serial_number', '')))}</td>"
+            f"<td>{html.escape(properties.get(str(tub.get('property_id')), ''))}</td>"
             f"<td><a class=\"button secondary\" href=\"/hot-tubs/{html.escape(str(tub['id']))}\">View</a>"
             f"<a class=\"button secondary\" href=\"/hot-tubs/{html.escape(str(tub['id']))}/edit\">Edit</a>"
             f"<a class=\"button secondary\" href=\"/visits?hot_tub_id={html.escape(str(tub['id']))}\">Visits</a></td>"
@@ -840,7 +844,7 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
         body = (
             "<div class=\"list-heading\"><h1>Hot tubs</h1>"
             f"<a class=\"button\" href=\"{new_link}\">Add hot tub</a></div>"
-            "<div class=\"table-wrap\"><table><thead><tr><th>Make</th><th>Model</th><th>Serial</th><th>Actions</th></tr></thead>"
+            "<div class=\"table-wrap\"><table><thead><tr><th>Make</th><th>Model</th><th>Visit Frequency</th><th>Actions</th></tr></thead>"
             f"<tbody>{rows or '<tr><td colspan=\"4\">No hot tubs yet.</td></tr>'}</tbody></table></div>"
         )
         self._send_html(
@@ -878,9 +882,15 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
             ("Gallons", str(record.get("gallons", ""))),
             ("Primary Sanitizer", str(record.get("primary_sanitizer_type", record.get("sanitizer_type", "")))),
             ("Secondary Sanitizers", ", ".join(str(value) for value in secondary_sanitizers)),
-            ("Cover Width (inches)", str(record.get("cover_width_inches", ""))),
-            ("Cover Height (inches)", str(record.get("cover_height_inches", ""))),
-            ("Cover Depth (inches)", str(record.get("cover_depth_inches", ""))),
+            (
+                "Cover Measurements",
+                "Width: "
+                f"{record.get('cover_width_inches', '')} inches; "
+                "Height: "
+                f"{record.get('cover_height_inches', '')} inches; "
+                "Depth: "
+                f"{record.get('cover_depth_inches', '')} inches",
+            ),
             ("Warranty Details", str(record.get("warranty_details", ""))),
             ("Notes", str(record.get("notes", ""))),
         )
@@ -994,9 +1004,11 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
                 for option in SECONDARY_SANITIZER_TYPES
             )
             + "</fieldset>"
-            f"{_number_field('cover_width_inches', 'Cover Width (inches)', str(record.get('cover_width_inches', '')), '0', '', '0.1')}"
-            f"{_number_field('cover_height_inches', 'Cover Height (inches)', str(record.get('cover_height_inches', '')), '0', '', '0.1')}"
-            f"{_number_field('cover_depth_inches', 'Cover Depth (inches)', str(record.get('cover_depth_inches', '')), '0', '', '0.1')}"
+            "<fieldset class=\"cover-dimensions\"><legend>Cover Measurements (inches)</legend>"
+            f"{_number_field('cover_width_inches', 'Width', str(record.get('cover_width_inches', '')), '0', '', '0.1')}"
+            f"{_number_field('cover_height_inches', 'Height', str(record.get('cover_height_inches', '')), '0', '', '0.1')}"
+            f"{_number_field('cover_depth_inches', 'Depth', str(record.get('cover_depth_inches', '')), '0', '', '0.1')}"
+            "</fieldset>"
             f"{_text_field('warranty_details', 'Warranty details', str(record.get('warranty_details', '')))}"
             f"{_text_area('notes', 'Notes', str(record.get('notes', '')))}"
             "<div class=\"form-actions\"><button type=\"submit\">Save hot tub</button>"

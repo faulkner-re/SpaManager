@@ -837,8 +837,25 @@ class HttpApplicationTests(unittest.TestCase):
                     "property_id": prop["id"],
                     "make": "Example",
                     "model": "Seven",
+                    "serial_number": "SN-123",
+                    "cover_width_inches": "84",
+                    "cover_height_inches": "84",
+                    "cover_depth_inches": "34.5",
                 },
             )
+            connection = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+            connection.request(
+                "GET",
+                "/hot-tubs",
+                headers={"Cookie": session_cookie},
+            )
+            hot_tubs_response = connection.getresponse()
+            hot_tubs_body = hot_tubs_response.read().decode("utf-8")
+            connection.close()
+            self.assertEqual(hot_tubs_response.status, 200)
+            self.assertIn("<th>Visit Frequency</th>", hot_tubs_body)
+            self.assertIn("<td>Bi-Weekly</td>", hot_tubs_body)
+            self.assertNotIn("<th>Serial</th>", hot_tubs_body)
             visit = repository.create_record(
                 "visits",
                 {
@@ -883,6 +900,9 @@ class HttpApplicationTests(unittest.TestCase):
                 self.assertIn(expected_title, detail_body)
                 if expected_blueprint:
                     self.assertIn(expected_blueprint, detail_body)
+                if detail_route == f"/hot-tubs/{hot_tub['id']}":
+                    self.assertIn("<dt>Cover Measurements</dt>", detail_body)
+                    self.assertNotIn("<dt>Cover Width (inches)</dt>", detail_body)
                 if detail_route == f"/properties/{prop['id']}":
                     self.assertLess(
                         detail_body.index("Site Nickname"),
@@ -894,6 +914,28 @@ class HttpApplicationTests(unittest.TestCase):
                     )
                     for label in ("Pets", "Parking", "Water Access", "Power Access"):
                         self.assertNotIn(f"<dt>{label}</dt>", detail_body)
+
+            form_connection = http.client.HTTPConnection(
+                "127.0.0.1",
+                port,
+                timeout=5,
+            )
+            form_connection.request(
+                "GET",
+                f"/hot-tubs/{hot_tub['id']}/edit",
+                headers={"Cookie": session_cookie},
+            )
+            form_response = form_connection.getresponse()
+            form_body = form_response.read().decode("utf-8")
+            form_connection.close()
+            self.assertEqual(form_response.status, 200)
+            self.assertIn(
+                '<fieldset class="cover-dimensions">',
+                form_body,
+            )
+            self.assertIn('name="cover_width_inches"', form_body)
+            self.assertIn('name="cover_height_inches"', form_body)
+            self.assertIn('name="cover_depth_inches"', form_body)
 
             server.shutdown()
             server.server_close()
