@@ -639,6 +639,7 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
         fields = (
             ("Customer", customer_name),
             ("Site Nickname", str(record.get("site_nickname", ""))),
+            ("Visit Frequency", str(record.get("visit_frequency", ""))),
             ("Street Address", str(record.get("street_address", record.get("service_address", "")))),
             ("Street Address 2", str(record.get("street_address_2", ""))),
             ("City", str(record.get("city", ""))),
@@ -652,7 +653,6 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
             ("Water Access Note", str(record.get("water_access_note", ""))),
             ("Power Access", "Yes" if _is_checked(record.get("power_access")) else "No"),
             ("Power Access Note", str(record.get("power_access_note", ""))),
-            ("Visit Frequency", str(record.get("visit_frequency", ""))),
             ("Notes", str(record.get("notes", ""))),
         )
         related = (

@@ -607,10 +607,12 @@ class JsonRepositoryTests(unittest.TestCase):
             "properties",
             {
                 "customer_id": customer["id"],
+                "site_nickname": "Backyard Spa",
                 "street_address": "123 Water Way",
                 "city": "Issaquah",
                 "state": "WA",
                 "zip_code": "98027",
+                "visit_frequency": "Bi-Weekly",
             },
         )
         hot_tub = self.repository.create_record(
@@ -868,6 +870,15 @@ class HttpApplicationTests(unittest.TestCase):
                 self.assertIn(expected_title, detail_body)
                 if expected_blueprint:
                     self.assertIn(expected_blueprint, detail_body)
+                if detail_route == f"/properties/{prop['id']}":
+                    self.assertLess(
+                        detail_body.index("Site Nickname"),
+                        detail_body.index("Visit Frequency"),
+                    )
+                    self.assertLess(
+                        detail_body.index("Visit Frequency"),
+                        detail_body.index("Street Address"),
+                    )
 
             server.shutdown()
             server.server_close()
