@@ -12,7 +12,7 @@ import secrets
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, urlencode, urlparse
 
 from blueprints import (
     CUSTOMER_BLUEPRINT,
@@ -177,6 +177,20 @@ def load_service_prices(sku_file: Path) -> dict[str, str]:
     return prices
 
 
+NOTICE_MESSAGES = {
+    "saved": "Record saved.",
+    "deleted": "Record deleted.",
+}
+NAV_ITEMS = (
+    ("DASHBOARD", "/dashboard"),
+    ("CUSTOMERS", "/customers"),
+    ("PROPERTIES", "/properties"),
+    ("HOT_TUBS", "/hot-tubs"),
+    ("VISITS", "/visits"),
+    ("SETTINGS", "/settings"),
+)
+
+
 class SpaManagerHandler(BaseHTTPRequestHandler):
     """Serve the JSON-backed SpaManager UI and mutations."""
 
@@ -250,10 +264,7 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
             self._redirect("/login")
             return
         if not self._valid_csrf(form):
-            self._send_html(
-                HTTPStatus.BAD_REQUEST,
-                self._page("Invalid form", "<p>Invalid or expired form. Please try again.</p>"),
-            )
+            self._send_error_page("Invalid or expired form. Please try again.")
             return
 
         if CUSTOMER_BLUEPRINT.dispatch_post(self, path, form):
@@ -262,7 +273,7 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
             self._save_property(form)
         elif path.startswith("/properties/") and path.endswith("/delete"):
             record_id = path.split("/")[2]
-            self._delete_record("properties", record_id, "/properties")
+            self._delete_record("properties", record_id, "/properties", form, "property")
         elif HOT_TUB_BLUEPRINT.dispatch_post(self, path, form):
             return
         elif VISIT_BLUEPRINT.dispatch_post(self, path, form):
@@ -400,8 +411,9 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
             )
             config_sections += (
                 f"<section><h2>{html.escape(section_name)}</h2>"
-                "<div class=\"table-wrap\"><table><thead><tr>"
-                "<th>Setting</th><th>Value</th></tr></thead>"
+                "<div class=\"table-wrap\"><table>"
+                f"<caption class=\"sr-only\">{html.escape(section_name)} settings</caption><thead><tr>"
+                "<th scope=\"col\">Setting</th><th scope=\"col\">Value</th></tr></thead>"
                 f"<tbody>{config_rows}</tbody></table></div></section>"
             )
 
@@ -417,8 +429,8 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
             "<section><h2>config.ini</h2>"
             f"{config_sections}</section>"
             "<section><h2>sku.ini</h2>"
-            "<div class=\"table-wrap\"><table><thead><tr>"
-            "<th>SKU</th><th>Value</th></tr></thead>"
+            "<div class=\"table-wrap\"><table><caption class=\"sr-only\">SKU prices</caption><thead><tr>"
+            "<th scope=\"col\">SKU</th><th scope=\"col\">Value</th></tr></thead>"
             f"<tbody>{sku_rows}</tbody></table></div></section>"
         )
         self._send_html(
@@ -443,7 +455,7 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
         body = (
             "<div class=\"list-heading\"><h1>Customers</h1>"
             "<a class=\"button\" href=\"/customers/new\">Add customer</a></div>"
-            "<div class=\"table-wrap\"><table><thead><tr><th>Name</th><th>Phone</th><th>Status</th><th>Actions</th></tr></thead>"
+            "<div class=\"table-wrap\"><table><caption class=\"sr-only\">Customers</caption><thead><tr><th scope=\"col\">Name</th><th scope=\"col\">Phone</th><th scope=\"col\">Status</th><th scope=\"col\">Actions</th></tr></thead>"
             f"<tbody>{rows or '<tr><td colspan=\"4\">No customers yet.</td></tr>'}</tbody></table></div>"
         )
         self._send_html(HTTPStatus.OK, self._page("Customers", body))
@@ -628,7 +640,7 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
         except (DataValidationError, KeyError) as error:
             self._send_error_page(str(error))
             return
-        self._redirect("/customers")
+        self._redirect(_with_notice("/customers", "saved"))
 
     def _serve_property_list(self, query: dict[str, list[str]]) -> None:
         """Serve property list, optionally filtered by customer."""
@@ -657,7 +669,7 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
         body = (
             "<div class=\"list-heading\"><h1>Properties</h1>"
             f"<a class=\"button\" href=\"{new_link}\">Add property</a></div>"
-            "<div class=\"table-wrap\"><table><thead><tr><th>Service address</th><th>Visit Frequency</th><th>Parking</th><th>Actions</th></tr></thead>"
+            "<div class=\"table-wrap\"><table><caption class=\"sr-only\">Properties</caption><thead><tr><th scope=\"col\">Service address</th><th scope=\"col\">Visit Frequency</th><th scope=\"col\">Parking</th><th scope=\"col\">Actions</th></tr></thead>"
             f"<tbody>{rows or '<tr><td colspan=\"4\">No properties yet.</td></tr>'}</tbody></table></div>"
         )
         self._send_html(HTTPStatus.OK, self._page("Properties", body))
@@ -859,7 +871,7 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
         except (DataValidationError, KeyError) as error:
             self._send_error_page(str(error))
             return
-        self._redirect(f"/properties?customer_id={fields['customer_id']}")
+        self._redirect(_with_notice(f"/properties?customer_id={fields['customer_id']}", "saved"))
 
     def _serve_hot_tub_list(self, query: dict[str, list[str]]) -> None:
         """Serve hot-tub list, optionally filtered by property."""
@@ -888,7 +900,7 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
         body = (
             "<div class=\"list-heading\"><h1>Hot tubs</h1>"
             f"<a class=\"button\" href=\"{new_link}\">Add hot tub</a></div>"
-            "<div class=\"table-wrap\"><table><thead><tr><th>Make</th><th>Model</th><th>Visit Frequency</th><th>Actions</th></tr></thead>"
+            "<div class=\"table-wrap\"><table><caption class=\"sr-only\">Hot tubs</caption><thead><tr><th scope=\"col\">Make</th><th scope=\"col\">Model</th><th scope=\"col\">Visit Frequency</th><th scope=\"col\">Actions</th></tr></thead>"
             f"<tbody>{rows or '<tr><td colspan=\"4\">No hot tubs yet.</td></tr>'}</tbody></table></div>"
         )
         self._send_html(
@@ -1121,7 +1133,7 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
         except (DataValidationError, KeyError) as error:
             self._send_error_page(str(error))
             return
-        self._redirect(f"/hot-tubs?property_id={fields['property_id']}")
+        self._redirect(_with_notice(f"/hot-tubs?property_id={fields['property_id']}", "saved"))
 
     def _serve_visit_list(self, query: dict[str, list[str]]) -> None:
         """Serve visit history, optionally filtered by hot tub."""
@@ -1149,7 +1161,7 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
         body = (
             "<div class=\"list-heading\"><h1>Visits</h1>"
             f"<a class=\"button\" href=\"{new_link}\">Add visit</a></div>"
-            "<div class=\"table-wrap\"><table><thead><tr><th>Date</th><th>Time</th><th>Status</th><th>Actions</th></tr></thead>"
+            "<div class=\"table-wrap\"><table><caption class=\"sr-only\">Visits</caption><thead><tr><th scope=\"col\">Date</th><th scope=\"col\">Time</th><th scope=\"col\">Status</th><th scope=\"col\">Actions</th></tr></thead>"
             f"<tbody>{rows or '<tr><td colspan=\"4\">No visits yet.</td></tr>'}</tbody></table></div>"
         )
         self._send_html(
@@ -1383,7 +1395,7 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
         except (DataValidationError, KeyError) as error:
             self._send_error_page(str(error))
             return
-        self._redirect(f"/visits?hot_tub_id={hot_tub_id}")
+        self._redirect(_with_notice(f"/visits?hot_tub_id={hot_tub_id}", "saved"))
 
     def _previous_visit(self, hot_tub_id: str) -> Optional[dict[str, object]]:
         """Return the newest prior visit for prefill, never as an update target."""
@@ -1409,14 +1421,43 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
         entity_name: str,
         record_id: str,
         redirect_path: str,
+        form: dict[str, list[str]],
+        entity_label: str,
     ) -> None:
-        """Delete a record with child relationship protection."""
+        """Delete a record after explicit confirmation, protecting child relationships."""
+        if _first(form, "confirm_delete") != "yes":
+            self._serve_delete_confirmation(record_id, redirect_path, entity_label)
+            return
         try:
             self.application.repository.delete_record(entity_name, record_id)
         except (DataValidationError, KeyError) as error:
             self._send_error_page(str(error))
             return
-        self._redirect(redirect_path)
+        self._redirect(_with_notice(redirect_path, "deleted"))
+
+    def _serve_delete_confirmation(
+        self,
+        record_id: str,
+        redirect_path: str,
+        entity_label: str,
+    ) -> None:
+        """Ask the user to confirm a destructive delete before submitting it."""
+        session = self._session()
+        if session is None:
+            self._redirect("/login")
+            return
+        escaped_id = html.escape(record_id)
+        body = (
+            f"<h1>Delete this {html.escape(entity_label)}?</h1>"
+            f"<p>This permanently removes the {html.escape(entity_label)} record and cannot be undone.</p>"
+            f"<form method=\"post\" action=\"{html.escape(redirect_path)}/{escaped_id}/delete\" class=\"form-grid\">"
+            f"{_csrf_field(session)}"
+            "<input type=\"hidden\" name=\"confirm_delete\" value=\"yes\">"
+            "<button type=\"submit\" class=\"danger\">Confirm delete</button>"
+            "</form>"
+            f"<p><a class=\"button secondary\" href=\"{html.escape(redirect_path)}/{escaped_id}\">Cancel</a></p>"
+        )
+        self._send_html(HTTPStatus.OK, self._page("Confirm delete", body))
 
     def _authenticated_username(self) -> Optional[str]:
         """Return the username for a live session."""
@@ -1468,7 +1509,10 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
         status: HTTPStatus = HTTPStatus.BAD_REQUEST,
     ) -> None:
         """Send a validated, escaped error page."""
-        body = f"<p>{html.escape(message)}</p><p><a class=\"button secondary\" href=\"javascript:history.back()\">Go back</a></p>"
+        body = (
+            f"<p role=\"alert\" class=\"notice error\">{html.escape(message)}</p>"
+            "<p><a class=\"button secondary\" href=\"/dashboard\">Return to dashboard</a></p>"
+        )
         self._send_html(status, self._page("Error", body))
 
     def _send_json(self, payload: dict[str, object]) -> None:
@@ -1562,7 +1606,38 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
                 "<link rel=\"stylesheet\" href=\"/static/styles.css\"></head>"
                 "<body><main>{{CONTENT}}</main></body></html>"
             )
-        return template.replace("{{TITLE}}", html.escape(title)).replace("{{CONTENT}}", content)
+        current_path = urlparse(self.path).path
+        for key, href in NAV_ITEMS:
+            template = template.replace(
+                f"{{{{CURRENT_{key}}}}}",
+                _current_nav_attribute(current_path, href),
+            )
+        notice_html = self._notice_html()
+        return (
+            template.replace("{{TITLE}}", html.escape(title))
+            .replace("{{CONTENT}}", notice_html + content)
+        )
+
+    def _notice_html(self) -> str:
+        """Render a whitelisted success notice from the query string."""
+        query = parse_qs(urlparse(self.path).query)
+        message = NOTICE_MESSAGES.get(_query_first(query, "notice"))
+        if message is None:
+            return ""
+        return f"<p role=\"status\" class=\"notice\">{html.escape(message)}</p>"
+
+
+def _with_notice(location: str, notice: str) -> str:
+    """Append a whitelisted notice key to a redirect location."""
+    separator = "&" if "?" in location else "?"
+    return f"{location}{separator}{urlencode({'notice': notice})}"
+
+
+def _current_nav_attribute(current_path: str, href: str) -> str:
+    """Return aria-current for the navigation link matching the request path."""
+    if current_path == href or current_path.startswith(f"{href}/"):
+        return " aria-current=\"page\""
+    return ""
 
 
 def _first(form: dict[str, list[str]], name: str) -> str:

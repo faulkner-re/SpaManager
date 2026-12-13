@@ -8,19 +8,20 @@
   <link rel="stylesheet" href="/static/styles.css">
 </head>
 <body>
+  <a class="skip-link" href="#main-content">Skip to main content</a>
   <nav class="app-nav" aria-label="Main navigation">
     <a class="brand" href="/dashboard">SpaManager</a>
     <div class="nav-links">
-      <a href="/dashboard">Dashboard</a>
-      <a href="/customers">Customers</a>
-      <a href="/properties">Properties</a>
-      <a href="/hot-tubs">Tubs</a>
-      <a href="/visits">Visits</a>
-      <a href="/settings">Settings</a>
+      <a href="/dashboard"{{CURRENT_DASHBOARD}}>Dashboard</a>
+      <a href="/customers"{{CURRENT_CUSTOMERS}}>Customers</a>
+      <a href="/properties"{{CURRENT_PROPERTIES}}>Properties</a>
+      <a href="/hot-tubs"{{CURRENT_HOT_TUBS}}>Tubs</a>
+      <a href="/visits"{{CURRENT_VISITS}}>Visits</a>
+      <a href="/settings"{{CURRENT_SETTINGS}}>Settings</a>
       <a href="/logout">Logout</a>
     </div>
   </nav>
-  <main class="app-main">
+  <main id="main-content" class="app-main" tabindex="-1">
     {{CONTENT}}
   </main>
   <script src="/static/app.js" defer></script>

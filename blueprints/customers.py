@@ -40,7 +40,7 @@ class CustomerBlueprint:
         if path in ("/customers/save", "/customers"):
             handler._save_customer(form)
         elif path.startswith("/customers/") and path.endswith("/delete"):
-            handler._delete_record("customers", path.split("/")[2], "/customers")
+            handler._delete_record("customers", path.split("/")[2], "/customers", form, "customer")
         else:
             return False
         return True
