@@ -39,7 +39,7 @@ class HotTubBlueprint:
         if path in ("/hot-tubs/save", "/hot-tubs"):
             handler._save_hot_tub(form)
         elif path.startswith("/hot-tubs/") and path.endswith("/delete"):
-            handler._delete_record("hot_tubs", path.split("/")[2], "/hot-tubs")
+            handler._delete_record("hot_tubs", path.split("/")[2], "/hot-tubs", form, "hot tub")
         else:
             return False
         return True

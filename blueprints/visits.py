@@ -39,7 +39,7 @@ class VisitBlueprint:
         if path in ("/visits/save", "/visits"):
             handler._save_visit(form)
         elif path.startswith("/visits/") and path.endswith("/delete"):
-            handler._delete_record("visits", path.split("/")[2], "/visits")
+            handler._delete_record("visits", path.split("/")[2], "/visits", form, "visit")
         else:
             return False
         return True

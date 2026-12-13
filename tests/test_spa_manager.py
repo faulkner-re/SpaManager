@@ -945,7 +945,7 @@ class HttpApplicationTests(unittest.TestCase):
             properties_body = properties_response.read().decode("utf-8")
             connection.close()
             self.assertEqual(properties_response.status, 200)
-            self.assertIn("<th>Visit Frequency</th>", properties_body)
+            self.assertIn('<th scope="col">Visit Frequency</th>', properties_body)
             self.assertIn("<td>Bi-Weekly</td>", properties_body)
             hot_tub = repository.create_record(
                 "hot_tubs",
@@ -1142,7 +1142,7 @@ class HttpApplicationTests(unittest.TestCase):
             hot_tubs_body = hot_tubs_response.read().decode("utf-8")
             connection.close()
             self.assertEqual(hot_tubs_response.status, 200)
-            self.assertIn("<th>Visit Frequency</th>", hot_tubs_body)
+            self.assertIn('<th scope="col">Visit Frequency</th>', hot_tubs_body)
             self.assertIn("<td>Bi-Weekly</td>", hot_tubs_body)
             self.assertNotIn("<th>Serial</th>", hot_tubs_body)
             visit = repository.create_record(
@@ -1233,6 +1233,161 @@ class HttpApplicationTests(unittest.TestCase):
             self.assertEqual(response.status, 200)
             self.assertIn("Welcome, admin", dashboard_body)
             self.assertIn("Customers", dashboard_body)
+
+
+class AccessibilityHttpTests(unittest.TestCase):
+    """Test skip links, navigation state, table markup, notices, and delete confirmation."""
+
+    def setUp(self) -> None:
+        import http.client
+        import urllib.parse
+
+        self.http_client = http.client
+        self.url_parser = urllib.parse
+        self.temporary_directory = tempfile.TemporaryDirectory()
+        data_directory = Path(self.temporary_directory.name) / "data"
+        secret_manager = SecretManager.create(
+            data_directory / ".secret-key",
+            Fernet.generate_key().decode("ascii"),
+        )
+        self.repository = JsonRepository(data_directory, secret_manager)
+        self.session_store = SessionStore(60)
+        settings = ApplicationSettings(
+            host="127.0.0.1",
+            port=0,
+            data_directory=data_directory,
+            session_lifetime_seconds=60,
+            sku_file=Path(__file__).resolve().parents[1] / "sku.ini",
+        )
+        self.application = SpaManagerApplication(
+            settings=settings,
+            repository=self.repository,
+            session_store=self.session_store,
+            service_prices=load_service_prices(settings.sku_file),
+        )
+        self.server = make_server(self.application)
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+        self.port = int(self.server.server_address[1])
+        self.session_cookie = self._create_session_cookie()
+
+    def tearDown(self) -> None:
+        self.server.shutdown()
+        self.server.server_close()
+        self.thread.join(timeout=5)
+        self.temporary_directory.cleanup()
+
+    def _create_session_cookie(self) -> str:
+        form = {
+            "username": "admin",
+            "password": "test-password",
+            "confirmation": "test-password",
+        }
+        status, _, _, set_cookie = self._request("POST", "/setup", form, cookie="")
+        self.assertEqual(status, 303)
+        self.assertTrue(set_cookie)
+        return set_cookie.split(";", 1)[0]
+
+    def _csrf_token(self) -> str:
+        token = self.session_cookie.partition("=")[2]
+        return self.session_store.get(token).csrf_token
+
+    def _request(
+        self,
+        method: str,
+        path: str,
+        form: dict[str, str] | None = None,
+        cookie: str | None = None,
+    ) -> tuple[int, str | None, str, str | None]:
+        """Send a request and return status, Location, body, and Set-Cookie."""
+        connection = self.http_client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        headers = {"Cookie": self.session_cookie if cookie is None else cookie}
+        body = None
+        if form is not None:
+            body = self.url_parser.urlencode(form).encode("ascii")
+            headers["Content-Type"] = "application/x-www-form-urlencoded"
+        connection.request(method, path, body=body, headers=headers)
+        response = connection.getresponse()
+        response_body = response.read().decode("utf-8")
+        result = (
+            response.status,
+            response.getheader("Location"),
+            response_body,
+            response.getheader("Set-Cookie"),
+        )
+        connection.close()
+        return result
+
+    def test_pages_have_skip_link_focus_target_and_current_navigation(self) -> None:
+        _, _, body, _ = self._request("GET", "/customers")
+
+        self.assertIn('<a class="skip-link" href="#main-content">', body)
+        self.assertIn('<main id="main-content"', body)
+        self.assertIn('<a href="/customers" aria-current="page">', body)
+        self.assertNotIn('<a href="/properties" aria-current="page">', body)
+
+    def test_error_page_has_alert_and_in_app_back_link(self) -> None:
+        status, _, body, _ = self._request(
+            "POST",
+            "/customers/save",
+            {"csrf_token": self._csrf_token(), "first_name": "", "last_name": ""},
+        )
+
+        self.assertEqual(status, 400)
+        self.assertIn('role="alert"', body)
+        self.assertIn('href="/dashboard"', body)
+        self.assertNotIn("history.back", body)
+
+    def test_customer_table_has_scoped_headers_and_caption(self) -> None:
+        self.repository.create_record(
+            "customers",
+            {"first_name": "Alex", "last_name": "Customer", "phone": "(555) 010-1000"},
+        )
+
+        _, _, body, _ = self._request("GET", "/customers")
+
+        self.assertIn('<caption class="sr-only">Customers</caption>', body)
+        self.assertIn('<th scope="col">Name</th>', body)
+
+    def test_delete_requires_confirmation_then_reports_success(self) -> None:
+        customer = self.repository.create_record(
+            "customers",
+            {"first_name": "Alex", "last_name": "Customer", "phone": "(555) 010-1000"},
+        )
+        delete_path = f"/customers/{customer['id']}/delete"
+        csrf_token = self._csrf_token()
+
+        status, location, body, _ = self._request(
+            "POST", delete_path, {"csrf_token": csrf_token}
+        )
+        self.assertEqual(status, 200)
+        self.assertIn("Confirm delete", body)
+        self.assertIsNotNone(self.repository.get_record("customers", customer["id"]))
+        self.assertIsNone(location)
+
+        status, location, _, _ = self._request(
+            "POST",
+            delete_path,
+            {"csrf_token": csrf_token, "confirm_delete": "yes"},
+        )
+        self.assertEqual(status, 303)
+        self.assertEqual(location, "/customers?notice=deleted")
+        self.assertIsNone(self.repository.get_record("customers", customer["id"]))
+
+        _, _, body, _ = self._request("GET", location)
+        self.assertIn('<p role="status" class="notice">Record deleted.</p>', body)
+
+    def test_successful_customer_save_redirects_with_status_notice(self) -> None:
+        status, location, _, _ = self._request(
+            "POST",
+            "/customers/save",
+            {"csrf_token": self._csrf_token(), "first_name": "Jo", "last_name": "Saver"},
+        )
+
+        self.assertEqual(status, 303)
+        self.assertEqual(location, "/customers?notice=saved")
+        _, _, body, _ = self._request("GET", location)
+        self.assertIn("Record saved.", body)
 
 
 if __name__ == "__main__":

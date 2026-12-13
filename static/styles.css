@@ -46,6 +46,66 @@ body {
   text-decoration: none;
 }
 
+.app-nav a {
+  color: var(--white);
+  text-decoration: none;
+}
+
+.app-nav a[aria-current="page"] {
+  font-weight: 700;
+  text-decoration: underline;
+}
+
+.skip-link {
+  position: absolute;
+  top: -3rem;
+  left: 1rem;
+  z-index: 1000;
+  padding: 0.5rem 1rem;
+  background: var(--white);
+  color: var(--deepest);
+  font-weight: 700;
+}
+
+.skip-link:focus {
+  top: 0.5rem;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+:focus-visible {
+  outline: 3px solid #005fcc;
+  outline-offset: 2px;
+}
+
+.app-nav :focus-visible {
+  outline-color: var(--white);
+}
+
+.notice {
+  margin: 0 0 1rem;
+  padding: 0.75rem 1rem;
+  border-radius: 0.5rem;
+  background: #e8eeea;
+  color: var(--green);
+  font-weight: 600;
+}
+
+.notice.error {
+  background: #fdecea;
+  color: #8a1c1c;
+}
+
 .brand {
   font-size: 1.2rem;
   font-weight: 700;
