@@ -2,6 +2,7 @@
 
 App and Server Config in config.ini
 SKU/Service Prices defined in sku.ini
+Authenticated Settings page displays config.ini and sku.ini values
 
 ### User Requirements
 

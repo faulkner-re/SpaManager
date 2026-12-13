@@ -818,6 +818,19 @@ class HttpApplicationTests(unittest.TestCase):
             import http.client
             import urllib.parse
 
+            unauthenticated_connection = http.client.HTTPConnection(
+                "127.0.0.1",
+                port,
+                timeout=5,
+            )
+            unauthenticated_connection.request("GET", "/settings")
+            unauthenticated_response = unauthenticated_connection.getresponse()
+            unauthenticated_response.read()
+            unauthenticated_location = unauthenticated_response.getheader("Location")
+            unauthenticated_connection.close()
+            self.assertEqual(unauthenticated_response.status, 303)
+            self.assertEqual(unauthenticated_location, "/login")
+
             connection = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
             setup_body = urllib.parse.urlencode(
                 {
@@ -838,6 +851,30 @@ class HttpApplicationTests(unittest.TestCase):
             self.assertEqual(response.status, 303)
             self.assertTrue(set_cookie)
             session_cookie = set_cookie.split(";", 1)[0]
+
+            settings_connection = http.client.HTTPConnection(
+                "127.0.0.1",
+                port,
+                timeout=5,
+            )
+            settings_connection.request(
+                "GET",
+                "/settings",
+                headers={"Cookie": session_cookie},
+            )
+            settings_response = settings_connection.getresponse()
+            settings_body = settings_response.read().decode("utf-8")
+            settings_connection.close()
+            self.assertEqual(settings_response.status, 200)
+            self.assertIn("config.ini", settings_body)
+            self.assertIn("<h2>server</h2>", settings_body)
+            self.assertIn("<td>host</td>", settings_body)
+            self.assertIn("<td>0.0.0.0</td>", settings_body)
+            self.assertIn("<td>session_minutes</td>", settings_body)
+            self.assertIn("sku.ini", settings_body)
+            self.assertIn("<td>HOURLY_SERVICE</td>", settings_body)
+            self.assertIn("<td>BASIC_SERVICE</td>", settings_body)
+            self.assertIn("<td>75</td>", settings_body)
 
             connection.close()
             connection = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
