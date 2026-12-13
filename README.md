@@ -9,6 +9,7 @@ JSON-backed CRM for spa, hot-tub, and water-fountain businesses.
 - Separate one-file-per-record JSON storage
 - Atomic JSON writes and encrypted gate/lockbox codes
 - Phone-first visit entry with previous-visit prefill
+- Visit service/SKU selection with billable values calculated from `sku.ini`
 - Dashboard summaries and service prices from `sku.ini`
 - Customer names split into First Name and Last Name
 - Basic phone/email validation and referral-source dropdown

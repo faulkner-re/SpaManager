@@ -94,6 +94,8 @@ class JsonRepositoryTests(unittest.TestCase):
                 "hot_tub_id": hot_tub["id"],
                 "date": "2026-12-12",
                 "timestamp": "2026-12-12T13:00:00+00:00",
+                "service_sku": "BASIC_SERVICE",
+                "billable_value": 75.0,
                 "ph_value": "7.4",
                 "free_chlorine": "3.0",
                 "total_chlorine": "3.2",
@@ -127,6 +129,8 @@ class JsonRepositoryTests(unittest.TestCase):
         self.assertEqual(str(loaded_visit["customer_id"]), str(customer["id"]))
         self.assertEqual(str(loaded_property["customer_id"]), str(second_customer["id"]))
         self.assertEqual(loaded_property["access_code"], "Gate-123")
+        self.assertEqual(loaded_visit["service_sku"], "BASIC_SERVICE")
+        self.assertEqual(loaded_visit["billable_value"], 75.0)
         self.assertEqual(loaded_visit["free_chlorine"], "3.0")
         self.assertEqual(loaded_visit["total_chlorine"], "3.2")
         self.assertEqual(loaded_visit["total_alkalinity"], "80")
@@ -706,6 +710,52 @@ class JsonRepositoryTests(unittest.TestCase):
         self.assertEqual(prices["HOURLY_SERVICE"], "25")
         self.assertEqual(prices["BASIC_SERVICE"], "75")
 
+    def test_visit_service_fields_are_validated(self) -> None:
+        customer = self.repository.create_record(
+            "customers",
+            {"first_name": "Alex", "last_name": "Customer"},
+        )
+        prop = self.repository.create_record(
+            "properties",
+            {
+                "customer_id": customer["id"],
+                "street_address": "123 Water Way",
+                "city": "Issaquah",
+                "state": "WA",
+                "zip_code": "98027",
+            },
+        )
+        hot_tub = self.repository.create_record(
+            "hot_tubs",
+            {"property_id": prop["id"], "make": "Example"},
+        )
+        visit = self.repository.create_record(
+            "visits",
+            {
+                "customer_id": customer["id"],
+                "property_id": prop["id"],
+                "hot_tub_id": hot_tub["id"],
+                "date": "2026-12-12",
+                "service_sku": "PREMIUM_SERVICE",
+                "billable_value": 125.0,
+            },
+        )
+        self.assertEqual(visit["service_sku"], "PREMIUM_SERVICE")
+        self.assertEqual(visit["billable_value"], 125.0)
+
+        with self.assertRaises(DataValidationError):
+            self.repository.create_record(
+                "visits",
+                {
+                    "customer_id": customer["id"],
+                    "property_id": prop["id"],
+                    "hot_tub_id": hot_tub["id"],
+                    "date": "2026-12-12",
+                    "service_sku": "PREMIUM_SERVICE",
+                    "billable_value": -1,
+                },
+            )
+
     def test_spa_manager_environment_names(self) -> None:
         environment_names = (
             "SPA_MANAGER_HOST",
@@ -843,6 +893,110 @@ class HttpApplicationTests(unittest.TestCase):
                     "cover_depth_inches": "34.5",
                 },
             )
+
+            visit_form_connection = http.client.HTTPConnection(
+                "127.0.0.1",
+                port,
+                timeout=5,
+            )
+            visit_form_connection.request(
+                "GET",
+                f"/visits/new?hot_tub_id={hot_tub['id']}",
+                headers={"Cookie": session_cookie},
+            )
+            visit_form_response = visit_form_connection.getresponse()
+            visit_form_body = visit_form_response.read().decode("utf-8")
+            visit_form_connection.close()
+            self.assertEqual(visit_form_response.status, 200)
+            self.assertIn('name="service_sku"', visit_form_body)
+            self.assertIn('value="BASIC_SERVICE"', visit_form_body)
+            self.assertIn("Basic Service", visit_form_body)
+
+            csrf_marker = 'name="csrf_token" value="'
+            csrf_start = visit_form_body.index(csrf_marker) + len(csrf_marker)
+            csrf_end = visit_form_body.index('"', csrf_start)
+            csrf_token = visit_form_body[csrf_start:csrf_end]
+            invalid_visit_body = urllib.parse.urlencode(
+                {
+                    "csrf_token": csrf_token,
+                    "hot_tub_id": hot_tub["id"],
+                    "date": "2026-12-12",
+                    "time": "09:30",
+                    "status": "Completed",
+                    "service_sku": "UNKNOWN_SERVICE",
+                }
+            ).encode("ascii")
+            invalid_visit_connection = http.client.HTTPConnection(
+                "127.0.0.1",
+                port,
+                timeout=5,
+            )
+            invalid_visit_connection.request(
+                "POST",
+                "/visits/save",
+                body=invalid_visit_body,
+                headers={
+                    "Content-Type": "application/x-www-form-urlencoded",
+                    "Cookie": session_cookie,
+                },
+            )
+            invalid_visit_response = invalid_visit_connection.getresponse()
+            invalid_visit_error = invalid_visit_response.read().decode("utf-8")
+            invalid_visit_connection.close()
+            self.assertIn("Select a valid service/SKU.", invalid_visit_error)
+
+            valid_visit_body = urllib.parse.urlencode(
+                {
+                    "csrf_token": csrf_token,
+                    "hot_tub_id": hot_tub["id"],
+                    "date": "2026-12-12",
+                    "time": "09:30",
+                    "status": "Completed",
+                    "service_sku": "BASIC_SERVICE",
+                }
+            ).encode("ascii")
+            valid_visit_connection = http.client.HTTPConnection(
+                "127.0.0.1",
+                port,
+                timeout=5,
+            )
+            valid_visit_connection.request(
+                "POST",
+                "/visits/save",
+                body=valid_visit_body,
+                headers={
+                    "Content-Type": "application/x-www-form-urlencoded",
+                    "Cookie": session_cookie,
+                },
+            )
+            valid_visit_response = valid_visit_connection.getresponse()
+            valid_visit_response.read()
+            valid_visit_connection.close()
+            self.assertEqual(valid_visit_response.status, 303)
+            saved_visits = [
+                saved_visit
+                for saved_visit in repository.list_records("visits")
+                if str(saved_visit.get("hot_tub_id")) == str(hot_tub["id"])
+                and str(saved_visit.get("service_sku")) == "BASIC_SERVICE"
+            ]
+            self.assertEqual(len(saved_visits), 1)
+            self.assertEqual(saved_visits[0]["billable_value"], 75.0)
+            detail_connection = http.client.HTTPConnection(
+                "127.0.0.1",
+                port,
+                timeout=5,
+            )
+            detail_connection.request(
+                "GET",
+                f"/visits/{saved_visits[0]['id']}",
+                headers={"Cookie": session_cookie},
+            )
+            service_detail_response = detail_connection.getresponse()
+            service_detail_body = service_detail_response.read().decode("utf-8")
+            detail_connection.close()
+            self.assertEqual(service_detail_response.status, 200)
+            self.assertIn("Basic Service", service_detail_body)
+            self.assertIn("$75.00", service_detail_body)
             connection = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
             connection.request(
                 "GET",
