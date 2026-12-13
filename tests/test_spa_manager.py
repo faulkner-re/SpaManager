@@ -892,6 +892,8 @@ class HttpApplicationTests(unittest.TestCase):
                         detail_body.index("Visit Frequency"),
                         detail_body.index("Street Address"),
                     )
+                    for label in ("Pets", "Parking", "Water Access", "Power Access"):
+                        self.assertNotIn(f"<dt>{label}</dt>", detail_body)
 
             server.shutdown()
             server.server_close()

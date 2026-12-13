@@ -637,7 +637,7 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
             f"{html.escape(_hot_tub_display_name(tub))}</a>"
             for tub in hot_tubs
         )
-        fields = (
+        fields = [
             ("Customer", customer_name),
             ("Site Nickname", str(record.get("site_nickname", ""))),
             ("Visit Frequency", str(record.get("visit_frequency", ""))),
@@ -647,15 +647,32 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
             ("State", str(record.get("state", "WA"))),
             ("ZIP", str(record.get("zip_code", ""))),
             ("Gate / Lockbox Code", str(record.get("access_code", ""))),
-            ("Pets", "Yes" if _is_checked(record.get("pets")) else "No"),
-            ("Pets Note", str(record.get("pets_note", ""))),
-            ("Parking", str(record.get("parking", ""))),
-            ("Water Access", "Yes" if _is_checked(record.get("water_access")) else "No"),
-            ("Water Access Note", str(record.get("water_access_note", ""))),
-            ("Power Access", "Yes" if _is_checked(record.get("power_access")) else "No"),
-            ("Power Access Note", str(record.get("power_access_note", ""))),
-            ("Notes", str(record.get("notes", ""))),
-        )
+        ]
+        if _is_checked(record.get("pets")):
+            fields.extend(
+                [
+                    ("Pets", "Yes"),
+                    ("Pets Note", str(record.get("pets_note", ""))),
+                ]
+            )
+        parking = str(record.get("parking", "")).strip()
+        if parking:
+            fields.append(("Parking", parking))
+        if _is_checked(record.get("water_access")):
+            fields.extend(
+                [
+                    ("Water Access", "Yes"),
+                    ("Water Access Note", str(record.get("water_access_note", ""))),
+                ]
+            )
+        if _is_checked(record.get("power_access")):
+            fields.extend(
+                [
+                    ("Power Access", "Yes"),
+                    ("Power Access Note", str(record.get("power_access_note", ""))),
+                ]
+            )
+        fields.append(("Notes", str(record.get("notes", ""))))
         related = (
             "<section class=\"detail-section\"><h2>Hot Tubs</h2>"
             f"{hot_tub_links or '<p>No hot tubs yet.</p>'}</section>"
@@ -663,7 +680,7 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
         body = _detail_page(
             "Property",
             record_id,
-            fields,
+            tuple(fields),
             f"/properties/{record_id}/edit",
             "/properties",
             related,
