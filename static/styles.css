@@ -328,14 +328,19 @@ button {
 input,
 select,
 textarea {
+  box-sizing: border-box;
   width: 100%;
-  min-height: 44px;
   border: 1px solid #aab6b0;
   border-radius: 0.35rem;
   background: var(--white);
   color: var(--ink);
   font: inherit;
   padding: 0.65rem;
+}
+
+input,
+select {
+  height: 44px;
 }
 
 input::placeholder,
@@ -345,7 +350,7 @@ textarea::placeholder {
 }
 
 textarea {
-  min-height: 120px;
+  height: 120px;
   resize: vertical;
 }
 
