@@ -283,7 +283,8 @@ button {
   align-content: start;
 }
 
-.secondary-sanitizers {
+.secondary-sanitizers,
+.cover-dimensions {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
   gap: 0.5rem;
@@ -293,7 +294,8 @@ button {
   border-radius: 0.35rem;
 }
 
-.secondary-sanitizers legend {
+.secondary-sanitizers legend,
+.cover-dimensions legend {
   padding: 0 0.35rem;
   font-weight: 700;
 }
