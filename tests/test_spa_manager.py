@@ -965,6 +965,10 @@ class HttpApplicationTests(unittest.TestCase):
             self.assertIn('name="service_sku"', visit_form_body)
             self.assertIn('value="BASIC_SERVICE"', visit_form_body)
             self.assertIn("Basic Service", visit_form_body)
+            self.assertIn('name="work_notes"', visit_form_body)
+            self.assertNotIn('name="water_readings"', visit_form_body)
+            self.assertNotIn('name="chemical_notes"', visit_form_body)
+            self.assertNotIn('name="task_checklist"', visit_form_body)
 
             csrf_marker = 'name="csrf_token" value="'
             csrf_start = visit_form_body.index(csrf_marker) + len(csrf_marker)
@@ -1035,6 +1039,71 @@ class HttpApplicationTests(unittest.TestCase):
             ]
             self.assertEqual(len(saved_visits), 1)
             self.assertEqual(saved_visits[0]["billable_value"], 75.0)
+            repository.update_record(
+                "visits",
+                str(saved_visits[0]["id"]),
+                {
+                    "water_readings": "Legacy reading",
+                    "chemical_notes": "Legacy chemical note",
+                    "task_checklist": "Legacy task",
+                },
+            )
+            edit_connection = http.client.HTTPConnection(
+                "127.0.0.1",
+                port,
+                timeout=5,
+            )
+            edit_connection.request(
+                "GET",
+                f"/visits/{saved_visits[0]['id']}/edit",
+                headers={"Cookie": session_cookie},
+            )
+            edit_response = edit_connection.getresponse()
+            edit_body = edit_response.read().decode("utf-8")
+            edit_connection.close()
+            self.assertEqual(edit_response.status, 200)
+            self.assertNotIn('name="water_readings"', edit_body)
+            self.assertNotIn('name="chemical_notes"', edit_body)
+            self.assertNotIn('name="task_checklist"', edit_body)
+            self.assertIn('name="work_notes"', edit_body)
+            edit_visit_body = urllib.parse.urlencode(
+                {
+                    "csrf_token": csrf_token,
+                    "id": saved_visits[0]["id"],
+                    "hot_tub_id": hot_tub["id"],
+                    "date": "2026-12-12",
+                    "time": "09:30",
+                    "status": "Completed",
+                    "service_sku": "BASIC_SERVICE",
+                    "work_notes": "Updated work note",
+                }
+            ).encode("ascii")
+            edit_save_connection = http.client.HTTPConnection(
+                "127.0.0.1",
+                port,
+                timeout=5,
+            )
+            edit_save_connection.request(
+                "POST",
+                "/visits/save",
+                body=edit_visit_body,
+                headers={
+                    "Content-Type": "application/x-www-form-urlencoded",
+                    "Cookie": session_cookie,
+                },
+            )
+            edit_save_response = edit_save_connection.getresponse()
+            edit_save_response.read()
+            edit_save_connection.close()
+            self.assertEqual(edit_save_response.status, 303)
+            edited_visit = repository.get_record(
+                "visits",
+                str(saved_visits[0]["id"]),
+            )
+            self.assertEqual(edited_visit["water_readings"], "Legacy reading")
+            self.assertEqual(edited_visit["chemical_notes"], "Legacy chemical note")
+            self.assertEqual(edited_visit["task_checklist"], "Legacy task")
+            self.assertEqual(edited_visit["work_notes"], "Updated work note")
             detail_connection = http.client.HTTPConnection(
                 "127.0.0.1",
                 port,
