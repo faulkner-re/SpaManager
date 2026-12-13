@@ -1255,10 +1255,7 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
                     "total_alkalinity": previous_visit.get("total_alkalinity", ""),
                     "water_temperature": previous_visit.get("water_temperature", ""),
                     "calcium_hardness": previous_visit.get("calcium_hardness", ""),
-                    "water_readings": previous_visit.get("water_readings", ""),
-                    "chemical_notes": previous_visit.get("chemical_notes", ""),
                     "work_notes": "",
-                    "task_checklist": previous_visit.get("task_checklist", ""),
                 }
 
         status_values = ("Scheduled", "In progress", "Completed", "Cancelled")
@@ -1297,10 +1294,7 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
             f"{_number_field('total_alkalinity', 'Total Alkalinity (TA) ppm', str(record.get('total_alkalinity', '')), '0', '', '1', 'Typical 80-120 ppm')}"
             f"{_number_field('water_temperature', 'Water Temperature (°F)', str(record.get('water_temperature', '')), '-50', '220', '0.1', 'Example 102°F')}"
             f"{_number_field('calcium_hardness', 'Calcium Hardness (CH) ppm', str(record.get('calcium_hardness', '')), '0', '', '1', 'Typical 150-250 ppm')}"
-            f"{_text_area('water_readings', 'Water readings', str(record.get('water_readings', '')))}"
-            f"{_text_area('chemical_notes', 'Chemical notes', str(record.get('chemical_notes', '')))}"
             f"{_text_area('work_notes', 'Work notes', str(record.get('work_notes', '')))}"
-            f"{_text_area('task_checklist', 'Task checklist (one task per line)', str(record.get('task_checklist', '')))}"
             "<div class=\"form-actions\"><button type=\"submit\">Save visit</button>"
             "<a class=\"button secondary\" href=\"/visits\">Cancel</a>"
             f"{_delete_button('/visits', record_id)}</div></form>"
@@ -1373,10 +1367,7 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
             "billable_value": billable_value,
             "ph_value": ph_value,
             **chemistry_fields,
-            "water_readings": _first(form, "water_readings").strip(),
-            "chemical_notes": _first(form, "chemical_notes").strip(),
             "work_notes": _first(form, "work_notes").strip(),
-            "task_checklist": _first(form, "task_checklist").strip(),
             "timestamp": _utc_timestamp(),
         }
         record_id = _first(form, "id").strip()
