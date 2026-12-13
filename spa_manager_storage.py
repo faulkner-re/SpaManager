@@ -435,6 +435,23 @@ class JsonRepository:
             self._require_text(record, "property_id")
             self._require_text(record, "customer_id")
             self._require_text(record, "date")
+            service_sku = record.get("service_sku")
+            if service_sku not in ("", None):
+                if not isinstance(service_sku, str):
+                    raise DataValidationError("Service/SKU must be text")
+            billable_value = record.get("billable_value")
+            if billable_value not in ("", None):
+                if isinstance(billable_value, bool) or not isinstance(
+                    billable_value,
+                    (int, float),
+                ):
+                    raise DataValidationError("Billable Value must be numeric")
+                if not math.isfinite(float(billable_value)) or float(billable_value) < 0.0:
+                    raise DataValidationError("Billable Value must be positive")
+            if service_sku not in ("", None) and billable_value in ("", None):
+                raise DataValidationError("Billable Value is required for a service/SKU")
+            if billable_value not in ("", None) and service_sku in ("", None):
+                raise DataValidationError("Service/SKU is required for a billable value")
             visit_date = record.get("date")
             if not isinstance(visit_date, str) or not _is_valid_iso_date(visit_date):
                 raise DataValidationError("Visit Date is invalid")

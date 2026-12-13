@@ -1126,10 +1126,18 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
             if hot_tub
             else "Not set"
         )
+        service_sku = str(record.get("service_sku", "")).strip()
+        service_label = service_sku.replace("_", " ").title() if service_sku else "Not set"
+        billable_value = record.get("billable_value")
+        billable_label = "Not set"
+        if isinstance(billable_value, (int, float)) and not isinstance(billable_value, bool):
+            billable_label = f"${float(billable_value):,.2f}"
         fields = (
             ("Date", str(record.get("date", ""))),
             ("Time", str(record.get("time", ""))),
             ("Status", str(record.get("status", ""))),
+            ("Service/SKU", service_label),
+            ("Billable Value", billable_label),
             ("pH Value", str(record.get("ph_value", ""))),
             ("Free Chlorine (FC)", str(record.get("free_chlorine", ""))),
             ("Total Chlorine (TC)", str(record.get("total_chlorine", ""))),
@@ -1196,6 +1204,7 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
                     "date": _today_string(),
                     "time": _now_time_string(),
                     "status": "Scheduled",
+                    "service_sku": previous_visit.get("service_sku", ""),
                     "ph_value": previous_visit.get("ph_value", ""),
                     "free_chlorine": previous_visit.get("free_chlorine", ""),
                     "total_chlorine": previous_visit.get("total_chlorine", ""),
@@ -1216,6 +1225,15 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
             f"{html.escape(status)}</option>"
             for status in status_values
         )
+        selected_service_sku = str(record.get("service_sku", "")).strip()
+        service_options = "".join(
+            "<option "
+            f"value=\"{html.escape(sku)}\""
+            f"{' selected' if sku == selected_service_sku else ''}>"
+            f"{html.escape(sku.replace('_', ' ').title())} - ${float(price):,.2f}</option>"
+            for sku, price in sorted(self.application.service_prices.items())
+            if _is_valid_service_price(price)
+        )
         body = (
             "<div class=\"list-heading\"><h1>"
             f"{'Edit visit' if record_id else 'Add visit'}</h1></div>"
@@ -1226,6 +1244,9 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
             f"{_date_field('date', 'Date', str(record.get('date', _today_string())), True)}"
             f"{_time_field('time', 'Time', str(record.get('time', _now_time_string())), True)}"
             f"<label>Status<select name=\"status\">{status_options}</select></label>"
+            f"<label>Service/SKU<select name=\"service_sku\" required>"
+            "<option value=\"\">Select a service</option>"
+            f"{service_options}</select></label>"
             f"{_number_field('ph_value', 'pH Value', str(record.get('ph_value', '')), '0', '14', '0.1')}"
             f"{_number_field('free_chlorine', 'Free Chlorine (FC) ppm', str(record.get('free_chlorine', '')), '0', '', '0.1')}"
             f"{_number_field('total_chlorine', 'Total Chlorine (TC) ppm', str(record.get('total_chlorine', '')), '0', '', '0.1')}"
@@ -1252,6 +1273,15 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
         if hot_tub is None:
             self._send_error_page("Hot tub not found.")
             return
+        service_sku = _first(form, "service_sku").strip()
+        if not service_sku:
+            self._send_error_page("Service/SKU is required.")
+            return
+        service_price = self.application.service_prices.get(service_sku)
+        if service_price is None or not _is_valid_service_price(service_price):
+            self._send_error_page("Select a valid service/SKU.")
+            return
+        billable_value = float(service_price)
         property_id = str(hot_tub.get("property_id", ""))
         prop = self.application.repository.get_record("properties", property_id)
         if prop is None:
@@ -1295,6 +1325,8 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
             "date": date_value,
             "time": time_value,
             "status": _first(form, "status").strip(),
+            "service_sku": service_sku,
+            "billable_value": billable_value,
             "ph_value": ph_value,
             **chemistry_fields,
             "water_readings": _first(form, "water_readings").strip(),
@@ -1885,6 +1917,15 @@ def _is_valid_numeric_reading(reading: str) -> bool:
         return math.isfinite(numeric_value)
     except ValueError:
         return False
+
+
+def _is_valid_service_price(price: str) -> bool:
+    """Return whether a SKU price is a finite, non-negative number."""
+    try:
+        numeric_price = float(price)
+    except (TypeError, ValueError):
+        return False
+    return math.isfinite(numeric_price) and numeric_price >= 0.0
 
 
 def _is_valid_ph_value(ph_value: str) -> bool:

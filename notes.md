@@ -44,6 +44,8 @@ SKU/Service Prices defined in sku.ini
   - Date
   - Time
   - Status
+  - Service/SKU
+  - Billable Value
   - Water Readings
   - Chemical Notes
   - Worknotes
