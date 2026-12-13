@@ -51,6 +51,18 @@ class JsonRepositoryTests(unittest.TestCase):
     def tearDown(self) -> None:
         self.temporary_directory.cleanup()
 
+    def test_shared_form_controls_use_uniform_box_sizing(self) -> None:
+        stylesheet = (
+            Path(__file__).resolve().parent
+            .parent
+            / "static"
+            / "styles.css"
+        ).read_text(encoding="utf-8")
+
+        self.assertIn("box-sizing: border-box;", stylesheet)
+        self.assertIn("input,\nselect {\n  height: 44px;", stylesheet)
+        self.assertNotIn(".visit-form input", stylesheet)
+
     def test_numeric_field_supports_light_placeholder_text(self) -> None:
         rendered_field = _number_field(
             "ph_value",
