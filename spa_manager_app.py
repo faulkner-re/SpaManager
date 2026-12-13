@@ -1291,12 +1291,12 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
             f"<label>Service/SKU<select name=\"service_sku\" required>"
             "<option value=\"\">Select a service</option>"
             f"{service_options}</select></label>"
-            f"{_number_field('ph_value', 'pH Value', str(record.get('ph_value', '')), '0', '14', '0.1')}"
-            f"{_number_field('free_chlorine', 'Free Chlorine (FC) ppm', str(record.get('free_chlorine', '')), '0', '', '0.1')}"
-            f"{_number_field('total_chlorine', 'Total Chlorine (TC) ppm', str(record.get('total_chlorine', '')), '0', '', '0.1')}"
-            f"{_number_field('total_alkalinity', 'Total Alkalinity (TA) ppm', str(record.get('total_alkalinity', '')), '0', '', '1')}"
-            f"{_number_field('water_temperature', 'Water Temperature (°F)', str(record.get('water_temperature', '')), '-50', '220', '0.1')}"
-            f"{_number_field('calcium_hardness', 'Calcium Hardness (CH) ppm', str(record.get('calcium_hardness', '')), '0', '', '1')}"
+            f"{_number_field('ph_value', 'pH Value', str(record.get('ph_value', '')), '0', '14', '0.1', 'Typical 7.2-7.6')}"
+            f"{_number_field('free_chlorine', 'Free Chlorine (FC) ppm', str(record.get('free_chlorine', '')), '0', '', '0.1', 'Pool 1-3; spa 2-4 ppm')}"
+            f"{_number_field('total_chlorine', 'Total Chlorine (TC) ppm', str(record.get('total_chlorine', '')), '0', '', '0.1', 'Example 3.0 ppm')}"
+            f"{_number_field('total_alkalinity', 'Total Alkalinity (TA) ppm', str(record.get('total_alkalinity', '')), '0', '', '1', 'Typical 80-120 ppm')}"
+            f"{_number_field('water_temperature', 'Water Temperature (°F)', str(record.get('water_temperature', '')), '-50', '220', '0.1', 'Example 102°F')}"
+            f"{_number_field('calcium_hardness', 'Calcium Hardness (CH) ppm', str(record.get('calcium_hardness', '')), '0', '', '1', 'Typical 150-250 ppm')}"
             f"{_text_area('water_readings', 'Water readings', str(record.get('water_readings', '')))}"
             f"{_text_area('chemical_notes', 'Chemical notes', str(record.get('chemical_notes', '')))}"
             f"{_text_area('work_notes', 'Work notes', str(record.get('work_notes', '')))}"
@@ -1753,6 +1753,7 @@ def _number_field(
     minimum: str,
     maximum: str,
     step: str,
+    placeholder: str = "",
 ) -> str:
     """Render a numeric input with inclusive browser limits."""
     maximum_attribute = (
@@ -1760,11 +1761,16 @@ def _number_field(
         if maximum
         else ""
     )
+    placeholder_attribute = (
+        f" placeholder=\"{html.escape(placeholder)}\""
+        if placeholder
+        else ""
+    )
     return (
         f"<label>{html.escape(label)}"
         f"<input type=\"number\" name=\"{html.escape(name)}\" "
         f"value=\"{html.escape(value)}\" min=\"{html.escape(minimum)}\" "
-        f"{maximum_attribute} step=\"{html.escape(step)}\"></label>"
+        f"{maximum_attribute}{placeholder_attribute} step=\"{html.escape(step)}\"></label>"
     )
 
 
