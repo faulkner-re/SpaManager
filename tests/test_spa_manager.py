@@ -816,8 +816,21 @@ class HttpApplicationTests(unittest.TestCase):
                     "city": "Issaquah",
                     "state": "WA",
                     "zip_code": "98027",
+                    "visit_frequency": "Bi-Weekly",
                 },
             )
+            connection = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+            connection.request(
+                "GET",
+                "/properties",
+                headers={"Cookie": session_cookie},
+            )
+            properties_response = connection.getresponse()
+            properties_body = properties_response.read().decode("utf-8")
+            connection.close()
+            self.assertEqual(properties_response.status, 200)
+            self.assertIn("<th>Visit Frequency</th>", properties_body)
+            self.assertIn("<td>Bi-Weekly</td>", properties_body)
             hot_tub = repository.create_record(
                 "hot_tubs",
                 {

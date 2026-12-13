@@ -599,6 +599,7 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
         rows = "".join(
             "<tr>"
             f"<td>{html.escape(_property_display_name(prop))}</td>"
+            f"<td>{html.escape(str(prop.get('visit_frequency', '')))}</td>"
             f"<td>{html.escape(str(prop.get('parking', '')))}</td>"
             f"<td><a class=\"button secondary\" href=\"/properties/{html.escape(str(prop['id']))}\">View</a>"
             f"<a class=\"button secondary\" href=\"/properties/{html.escape(str(prop['id']))}/edit\">Edit</a>"
@@ -612,8 +613,8 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
         body = (
             "<div class=\"list-heading\"><h1>Properties</h1>"
             f"<a class=\"button\" href=\"{new_link}\">Add property</a></div>"
-            "<div class=\"table-wrap\"><table><thead><tr><th>Service address</th><th>Parking</th><th>Actions</th></tr></thead>"
-            f"<tbody>{rows or '<tr><td colspan=\"3\">No properties yet.</td></tr>'}</tbody></table></div>"
+            "<div class=\"table-wrap\"><table><thead><tr><th>Service address</th><th>Visit Frequency</th><th>Parking</th><th>Actions</th></tr></thead>"
+            f"<tbody>{rows or '<tr><td colspan=\"4\">No properties yet.</td></tr>'}</tbody></table></div>"
         )
         self._send_html(HTTPStatus.OK, self._page("Properties", body))
 
