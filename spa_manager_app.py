@@ -129,7 +129,7 @@ def load_settings() -> ApplicationSettings:
     parser = configparser.ConfigParser()
     parser.read(APP_ROOT / "config.ini", encoding="utf-8")
 
-    host = os.environ.get("SPA_MANAGER_HOST", parser.get("server", "host", fallback="127.0.0.1"))
+    host = os.environ.get("SPA_MANAGER_HOST", parser.get("server", "host", fallback="0.0.0.0"))
     port_text = os.environ.get("SPA_MANAGER_PORT", parser.get("server", "port", fallback="8080"))
     data_directory_text = os.environ.get(
         "SPA_MANAGER_DATA_DIRECTORY",
