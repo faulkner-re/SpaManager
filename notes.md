@@ -47,8 +47,6 @@ Authenticated Settings page displays config.ini and sku.ini values
   - Status
   - Service/SKU
   - Billable Value
-  - Water Readings
-  - Chemical Notes
   - Worknotes
   - Task checklist
 

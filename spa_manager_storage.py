@@ -18,6 +18,8 @@ from typing import Iterator, Optional
 from spa_manager_security import SecretManager
 
 SCHEMA_VERSION = 1
+
+REMOVED_VISIT_FIELDS = frozenset(("water_readings", "chemical_notes"))
 NOTE_MAX_LENGTH = 512
 REFERRAL_SOURCES = frozenset(
     {
@@ -162,6 +164,9 @@ class JsonRepository:
         self._validate_entity_name(entity_name)
         now = _utc_timestamp()
         new_record = deepcopy(record)
+        if entity_name == "visits":
+            for field_name in REMOVED_VISIT_FIELDS:
+                new_record.pop(field_name, None)
         if entity_name == "customers":
             new_record["preferred_contact_method"] = str(
                 new_record.get("preferred_contact_method")
@@ -190,6 +195,9 @@ class JsonRepository:
             raise KeyError(f"{entity_name} record not found: {record_id}")
         updated = deepcopy(existing)
         updated.update(deepcopy(changes))
+        if entity_name == "visits":
+            for field_name in REMOVED_VISIT_FIELDS:
+                updated.pop(field_name, None)
         if entity_name == "customers":
             updated["preferred_contact_method"] = str(
                 updated.get("preferred_contact_method")
@@ -241,6 +249,10 @@ class JsonRepository:
             raise DataValidationError(
                 f"{record_path.name} must contain a JSON object"
             )
+        entity_name = record_path.parent.name
+        if entity_name == "visits":
+            for field_name in REMOVED_VISIT_FIELDS:
+                record.pop(field_name, None)
         if record.get("schema_version") != SCHEMA_VERSION:
             raise DataValidationError(
                 f"{record_path.name} has unsupported schema_version"
@@ -248,7 +260,6 @@ class JsonRepository:
         record_id = record.get("id")
         if not isinstance(record_id, str) or not record_id:
             raise DataValidationError(f"{record_path.name} has no valid id")
-        entity_name = record_path.parent.name
         if entity_name == "customers":
             record = _normalize_customer_record(record)
         elif entity_name == "properties":
@@ -268,6 +279,9 @@ class JsonRepository:
         record: dict[str, object],
     ) -> None:
         """Validate and atomically write one JSON record."""
+        if entity_name == "visits":
+            for field_name in REMOVED_VISIT_FIELDS:
+                record.pop(field_name, None)
         record_id = str(record["id"])
         self._validate_record(entity_name, record)
         stored_record = self._encrypt_sensitive_fields(entity_name, record)
@@ -318,8 +332,6 @@ class JsonRepository:
             "properties": ("notes", "pets_note", "water_access_note", "power_access_note"),
             "hot_tubs": ("notes",),
             "visits": (
-                "water_readings",
-                "chemical_notes",
                 "work_notes",
                 "task_checklist",
             ),

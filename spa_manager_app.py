@@ -1200,8 +1200,6 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
             ("Total Alkalinity (TA)", str(record.get("total_alkalinity", ""))),
             ("Water Temperature (°F)", str(record.get("water_temperature", ""))),
             ("Calcium Hardness (CH)", str(record.get("calcium_hardness", ""))),
-            ("Water Readings", str(record.get("water_readings", ""))),
-            ("Chemical Notes", str(record.get("chemical_notes", ""))),
             ("Work Notes", str(record.get("work_notes", ""))),
             ("Task Checklist", str(record.get("task_checklist", ""))),
             ("Timestamp", str(record.get("timestamp", ""))),
