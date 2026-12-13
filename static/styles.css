@@ -338,6 +338,12 @@ textarea {
   padding: 0.65rem;
 }
 
+input::placeholder,
+textarea::placeholder {
+  color: #8a9690;
+  opacity: 1;
+}
+
 textarea {
   min-height: 120px;
   resize: vertical;

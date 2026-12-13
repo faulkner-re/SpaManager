@@ -15,6 +15,7 @@ from spa_manager_app import (
     ApplicationSettings,
     SpaManagerApplication,
     _customer_context_card,
+    _number_field,
     _property_customer_name,
     load_settings,
     load_service_prices,
@@ -49,6 +50,22 @@ class JsonRepositoryTests(unittest.TestCase):
 
     def tearDown(self) -> None:
         self.temporary_directory.cleanup()
+
+    def test_numeric_field_supports_light_placeholder_text(self) -> None:
+        rendered_field = _number_field(
+            "ph_value",
+            "pH Value",
+            "",
+            "0",
+            "14",
+            "0.1",
+            "Typical 7.2-7.6",
+        )
+
+        self.assertIn('placeholder="Typical 7.2-7.6"', rendered_field)
+        self.assertIn('min="0"', rendered_field)
+        self.assertIn('max="14"', rendered_field)
+        self.assertIn('step="0.1"', rendered_field)
 
     def test_relational_records_and_visit_history(self) -> None:
         customer = self.repository.create_record(
