@@ -131,8 +131,6 @@ class JsonRepositoryTests(unittest.TestCase):
                 "total_alkalinity": "80",
                 "water_temperature": "102.5",
                 "calcium_hardness": "250",
-                "water_readings": "pH 7.4",
-                "chemical_notes": "Added chlorine",
                 "work_notes": "Cleaned filter",
                 "task_checklist": "Skim surface",
             },
@@ -165,6 +163,8 @@ class JsonRepositoryTests(unittest.TestCase):
         self.assertEqual(loaded_visit["total_alkalinity"], "80")
         self.assertEqual(loaded_visit["water_temperature"], "102.5")
         self.assertEqual(loaded_visit["calcium_hardness"], "250")
+        self.assertNotIn("water_readings", loaded_visit)
+        self.assertNotIn("chemical_notes", loaded_visit)
 
     def test_sensitive_property_fields_are_encrypted_in_json(self) -> None:
         customer = self.repository.create_record(
@@ -1112,8 +1112,8 @@ class HttpApplicationTests(unittest.TestCase):
                 "visits",
                 str(saved_visits[0]["id"]),
             )
-            self.assertEqual(edited_visit["water_readings"], "Legacy reading")
-            self.assertEqual(edited_visit["chemical_notes"], "Legacy chemical note")
+            self.assertNotIn("water_readings", edited_visit)
+            self.assertNotIn("chemical_notes", edited_visit)
             self.assertEqual(edited_visit["task_checklist"], "Legacy task")
             self.assertEqual(edited_visit["work_notes"], "Updated work note")
             detail_connection = http.client.HTTPConnection(
@@ -1132,6 +1132,10 @@ class HttpApplicationTests(unittest.TestCase):
             self.assertEqual(service_detail_response.status, 200)
             self.assertIn("Basic Service", service_detail_body)
             self.assertIn("$75.00", service_detail_body)
+            self.assertNotIn("Water Readings", service_detail_body)
+            self.assertNotIn("Chemical Notes", service_detail_body)
+            self.assertIn("pH Value", service_detail_body)
+            self.assertIn("Free Chlorine (FC)", service_detail_body)
             connection = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
             connection.request(
                 "GET",
