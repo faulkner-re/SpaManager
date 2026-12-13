@@ -209,6 +209,8 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
 
         if path in ("/", "/dashboard"):
             self._serve_dashboard(username)
+        elif path == "/settings":
+            self._serve_settings()
         elif CUSTOMER_BLUEPRINT.dispatch_get(self, path, query):
             return
         elif path == "/properties":
@@ -381,6 +383,48 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
             f"{price_rows}</ul></section>"
         )
         self._send_html(HTTPStatus.OK, self._page("Dashboard", body))
+
+    def _serve_settings(self) -> None:
+        """Serve all values from config.ini and sku.ini."""
+        parser = configparser.ConfigParser()
+        parser.read(APP_ROOT / "config.ini", encoding="utf-8")
+
+        config_sections = ""
+        for section_name in parser.sections():
+            config_rows = "".join(
+                "<tr>"
+                f"<td>{html.escape(key)}</td>"
+                f"<td>{html.escape(str(value))}</td>"
+                "</tr>"
+                for key, value in parser.items(section_name)
+            )
+            config_sections += (
+                f"<section><h2>{html.escape(section_name)}</h2>"
+                "<div class=\"table-wrap\"><table><thead><tr>"
+                "<th>Setting</th><th>Value</th></tr></thead>"
+                f"<tbody>{config_rows}</tbody></table></div></section>"
+            )
+
+        sku_rows = "".join(
+            "<tr>"
+            f"<td>{html.escape(key)}</td>"
+            f"<td>{html.escape(str(value))}</td>"
+            "</tr>"
+            for key, value in sorted(self.application.service_prices.items())
+        )
+        body = (
+            "<div class=\"list-heading\"><h1>Settings</h1></div>"
+            "<section><h2>config.ini</h2>"
+            f"{config_sections}</section>"
+            "<section><h2>sku.ini</h2>"
+            "<div class=\"table-wrap\"><table><thead><tr>"
+            "<th>SKU</th><th>Value</th></tr></thead>"
+            f"<tbody>{sku_rows}</tbody></table></div></section>"
+        )
+        self._send_html(
+            HTTPStatus.OK,
+            self._page("Settings", self._blueprint_page("settings", body)),
+        )
 
     def _serve_customer_list(self) -> None:
         """Serve the customer list."""

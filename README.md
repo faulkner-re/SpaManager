@@ -11,6 +11,7 @@ JSON-backed CRM for spa, hot-tub, and water-fountain businesses.
 - Phone-first visit entry with previous-visit prefill
 - Visit service/SKU selection with billable values calculated from `sku.ini`
 - Dashboard summaries and service prices from `sku.ini`
+- Authenticated Settings page showing all `config.ini` and `sku.ini` values
 - Customer names split into First Name and Last Name
 - Basic phone/email validation and referral-source dropdown
 - Native date-picker fields for Customer Start Date and Visit Date
