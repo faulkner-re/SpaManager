@@ -9,13 +9,14 @@
 <body class="auth-page">
   <a class="skip-link" href="#main-content">Skip to main content</a>
   <main id="main-content" class="auth-card" tabindex="-1">
+    <p id="validation-instructions" class="sr-only">Please correct the indicated field.</p>
     <h1>SpaManager</h1>
     <form method="post" action="/login" class="form-grid">
       <label>Username
-        <input type="text" name="username" autocomplete="username" required>
+        <input type="text" name="username" autocomplete="username" aria-describedby="validation-instructions" required>
       </label>
       <label>Password
-        <input type="password" name="password" autocomplete="current-password" required>
+        <input type="password" name="password" autocomplete="current-password" aria-describedby="validation-instructions" required>
       </label>
       <button type="submit">Log in</button>
     </form>

@@ -22,9 +22,36 @@ document.addEventListener("DOMContentLoaded", function () {
           field.textContent = fields[fieldName];
         }
       });
+      const contextStatus = document.querySelector(
+        "[data-customer-context-status]"
+      );
+      if (contextStatus) {
+        contextStatus.textContent =
+          "Customer context updated to " + fields.name + ".";
+      }
     };
     propertySelect.addEventListener("change", updateCustomerContext);
   }
+
+  document.querySelectorAll("form").forEach(function (form) {
+    form.addEventListener("invalid", function (event) {
+      const control = event.target;
+      if (!control || typeof control.setAttribute !== "function") {
+        return;
+      }
+      control.setAttribute("aria-invalid", "true");
+      if (!control.getAttribute("aria-describedby")) {
+        control.setAttribute("aria-describedby", "validation-instructions");
+      }
+    }, true);
+
+    form.addEventListener("input", function (event) {
+      const control = event.target;
+      if (control && typeof control.removeAttribute === "function") {
+        control.removeAttribute("aria-invalid");
+      }
+    });
+  });
 
   document.querySelectorAll("[data-toggle-note]").forEach(function (checkbox) {
     const noteName = checkbox.getAttribute("data-toggle-note");

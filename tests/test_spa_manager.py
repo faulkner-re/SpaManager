@@ -17,6 +17,7 @@ from spa_manager_app import (
     _customer_context_card,
     _number_field,
     _property_customer_name,
+    _text_field,
     load_settings,
     load_service_prices,
     make_server,
@@ -61,7 +62,41 @@ class JsonRepositoryTests(unittest.TestCase):
 
         self.assertIn("box-sizing: border-box;", stylesheet)
         self.assertIn("input,\nselect {\n  height: 44px;", stylesheet)
+        self.assertIn("border: 1px solid #66746f;", stylesheet)
+        self.assertIn("color: #65716c;", stylesheet)
         self.assertNotIn(".visit-form input", stylesheet)
+
+    def test_customer_context_updates_are_live(self) -> None:
+        context_card = _customer_context_card(
+            {
+                "first_name": "Alex",
+                "last_name": "Customer",
+            }
+        )
+
+        self.assertIn('aria-live="polite"', context_card)
+        self.assertIn('aria-atomic="true"', context_card)
+        self.assertIn("data-customer-context-status", context_card)
+
+    def test_identity_fields_use_autocomplete_tokens(self) -> None:
+        customer_form = _text_field(
+            "first_name",
+            "First Name",
+            "",
+            True,
+            "given-name",
+        )
+        property_form = _text_field(
+            "street_address",
+            "Street Address",
+            "",
+            True,
+            "street-address",
+        )
+
+        self.assertIn('autocomplete="given-name"', customer_form)
+        self.assertIn('aria-describedby="validation-instructions"', customer_form)
+        self.assertIn('autocomplete="street-address"', property_form)
 
     def test_numeric_field_supports_light_placeholder_text(self) -> None:
         rendered_field = _number_field(
@@ -1339,6 +1374,7 @@ class AccessibilityHttpTests(unittest.TestCase):
 
         self.assertEqual(status, 400)
         self.assertIn('role="alert"', body)
+        self.assertIn('aria-describedby="validation-instructions"', body)
         self.assertIn('href="/dashboard"', body)
         self.assertNotIn("history.back", body)
 
@@ -1352,6 +1388,8 @@ class AccessibilityHttpTests(unittest.TestCase):
 
         self.assertIn('<caption class="sr-only">Customers</caption>', body)
         self.assertIn('<th scope="col">Name</th>', body)
+        self.assertIn('aria-label="View customer: Alex Customer"', body)
+        self.assertIn('aria-label="Edit customer: Alex Customer"', body)
 
     def test_delete_requires_confirmation_then_reports_success(self) -> None:
         customer = self.repository.create_record(
