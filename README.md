@@ -58,3 +58,16 @@ gunicorn --workers 1 --bind 0.0.0.0:8080 "app:create_app()"
 ```
 
 The application factory is exposed as `create_app()` in `app.py`.
+
+## Brand kit
+
+| Role | Color | Hex |
+|---|---|---|
+| Primary | Deep Teal | `#123534` |
+| Secondary | Sage Green | `#466a58` |
+| Tertiary | Warm Cream | `#fffefa` |
+
+- **Font:** Finlandica (sans-serif) for body and headings.
+- **Motto:** "Clear water, clear records."
+
+Values come from `static/styles.css`.
