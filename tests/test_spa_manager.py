@@ -63,8 +63,8 @@ class JsonRepositoryTests(unittest.TestCase):
 
         self.assertIn("box-sizing: border-box;", stylesheet)
         self.assertIn("input,\nselect {\n  height: 44px;", stylesheet)
-        self.assertIn("border: 1px solid #66746f;", stylesheet)
-        self.assertIn("color: #65716c;", stylesheet)
+        self.assertIn("border: 1px solid var(--control-border);", stylesheet)
+        self.assertIn("color: var(--placeholder);", stylesheet)
         self.assertNotIn(".visit-form input", stylesheet)
 
     def test_blueprint_pages_are_rendered_from_templates(self) -> None:
@@ -74,10 +74,11 @@ class JsonRepositoryTests(unittest.TestCase):
                 self.assertTrue(
                     (repository_root / "templates" / feature / page).is_file()
                 )
-        for blueprint in (repository_root / "blueprints").glob("*.py"):
-            source = blueprint.read_text(encoding="utf-8")
-            self.assertNotIn("<section", source)
-            self.assertNotIn("<style", source)
+        flask_app_source = (repository_root / "flask_app.py").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("def create_app(", flask_app_source)
+        self.assertIn("@app.get(\"/customers\")", flask_app_source)
 
     def test_blueprint_template_escapes_scalar_values(self) -> None:
         rendered = _render_template(

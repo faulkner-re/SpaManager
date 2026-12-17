@@ -1,0 +1,158 @@
+SpaManager routes
+=================
+
+The application uses a Flask application factory in flask_app.py. The
+JSON-backed domain and rendering helpers remain in spa_manager_app.py, while
+routes are registered explicitly by the Flask factory.
+
+Authentication
+--------------
+
+GET  /login
+     Render the login form. Redirects to /setup when no administrator exists.
+
+POST /login
+     Authenticate an existing administrator and redirect to /dashboard.
+
+GET  /setup
+     Render the first-administrator setup form. Redirects to /login after
+     setup has been completed.
+
+POST /setup
+     Create the first administrator and redirect to /login.
+
+GET  /logout
+     End the current session and redirect to /login.
+
+Application pages
+-----------------
+
+GET  /
+     Render the dashboard. Authenticated users only. Unauthenticated users
+     are redirected to /login.
+
+GET  /dashboard
+     Render the dashboard. Authenticated users only.
+
+GET  /settings
+     Render config.ini and sku.ini values. Authenticated users only.
+
+GET  /health
+     Return a JSON health response: {"status": "ok"}.
+
+Customers
+---------
+
+GET  /customers
+     Render the customer list.
+
+GET  /customers/new
+     Render the new-customer form.
+
+GET  /customers/<customer_id>
+     Render a customer detail page.
+
+GET  /customers/<customer_id>/edit
+     Render the edit-customer form.
+
+POST /customers
+POST /customers/save
+     Create or update a customer.
+
+POST /customers/<customer_id>/delete
+     Delete a customer.
+
+Properties
+----------
+
+GET  /properties
+     Render the property list. Optional query parameter:
+     customer_id=<customer_id>.
+
+GET  /properties/new
+     Render the new-property form. Optional query parameter:
+     customer_id=<customer_id>.
+
+GET  /properties/<property_id>
+     Render a property detail page.
+
+GET  /properties/<property_id>/edit
+     Render the edit-property form.
+
+POST /properties
+POST /properties/save
+     Create or update a property.
+
+POST /properties/<property_id>/delete
+     Delete a property.
+
+Hot tubs
+--------
+
+GET  /hot-tubs
+     Render the hot-tub list. Optional query parameter:
+     property_id=<property_id>.
+
+GET  /hot-tubs/new
+     Render the new-hot-tub form. Optional query parameter:
+     property_id=<property_id>.
+
+GET  /hot-tubs/<hot_tub_id>
+     Render a hot-tub detail page.
+
+GET  /hot-tubs/<hot_tub_id>/edit
+     Render the edit-hot-tub form.
+
+POST /hot-tubs
+POST /hot-tubs/save
+     Create or update a hot tub.
+
+POST /hot-tubs/<hot_tub_id>/delete
+     Delete a hot tub.
+
+Visits
+------
+
+GET  /visits
+     Render the visit list. Optional query parameter:
+     hot_tub_id=<hot_tub_id>.
+
+GET  /visits/new
+     Render the new-visit form. Optional query parameter:
+     hot_tub_id=<hot_tub_id>.
+
+GET  /visits/<visit_id>
+     Render a visit detail page.
+
+GET  /visits/<visit_id>/edit
+     Render the edit-visit form.
+
+POST /visits
+POST /visits/save
+     Create or update a visit.
+
+POST /visits/<visit_id>/delete
+     Delete a visit.
+
+Static resources
+----------------
+
+GET  /static/styles.css
+     Serve the shared HTML5/CSS3 stylesheet.
+
+GET  /static/app.js
+     Serve the shared browser JavaScript.
+
+Route behavior
+--------------
+
+All application routes except /login, /setup, /logout, and the static
+resources require an authenticated session. The /health endpoint is also
+behind the authenticated application-route check. Mutating POST routes
+require the session's CSRF token.
+
+Successful saves and deletes redirect with a whitelisted notice query value:
+
+     ?notice=saved
+     ?notice=deleted
+

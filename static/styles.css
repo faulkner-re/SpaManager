@@ -3,17 +3,20 @@
 :root {
   color-scheme: light;
   --ink: #173a39;
-  --deep: #123534;
   --deepest: #0e2b2b;
   --muted: #536965;
-  --paper: #f5f7f2;
-  --white: #fffefa;
-  --sand: #e8c99a;
+  --surface: #fffefa;
+  --surface-muted: #edf1ef;
+  --surface-notice: #e8eeea;
+  --surface-error: #fdecea;
   --line: #dce5df;
-  --green: #123534;
-  --green-light: #466a58;
-  --cream: #f5f7f2;
+  --control-border: #66746f;
+  --placeholder: #65716c;
+  --accent: #466a58;
+  --accent-strong: #123534;
   --danger: #a62c2c;
+  --danger-strong: #8a1c1c;
+  --focus: #005fcc;
   --font-body: "Finlandica", sans-serif;
   --font-heading: "Finlandica", sans-serif;
 }
@@ -24,7 +27,7 @@
 
 body {
   margin: 0;
-  background: var(--cream);
+  background: var(--surface-muted);
   color: var(--ink);
   font-family: var(--font-body);
   -webkit-font-smoothing: antialiased;
@@ -38,16 +41,11 @@ body {
   gap: 1rem;
   padding: 0.75rem 1rem;
   background: var(--deepest);
-  color: var(--white);
+  color: var(--surface);
 }
 
 .app-nav a {
-  color: var(--white);
-  text-decoration: none;
-}
-
-.app-nav a {
-  color: var(--white);
+  color: var(--surface);
   text-decoration: none;
 }
 
@@ -62,7 +60,7 @@ body {
   left: 1rem;
   z-index: 1000;
   padding: 0.5rem 1rem;
-  background: var(--white);
+  background: var(--surface);
   color: var(--deepest);
   font-weight: 700;
 }
@@ -84,26 +82,26 @@ body {
 }
 
 :focus-visible {
-  outline: 3px solid #005fcc;
+  outline: 3px solid var(--focus);
   outline-offset: 2px;
 }
 
 .app-nav :focus-visible {
-  outline-color: var(--white);
+  outline-color: var(--surface);
 }
 
 .notice {
   margin: 0 0 1rem;
   padding: 0.75rem 1rem;
   border-radius: 0.5rem;
-  background: #e8eeea;
-  color: var(--green);
+  background: var(--surface-notice);
+  color: var(--accent-strong);
   font-weight: 600;
 }
 
 .notice.error {
-  background: #fdecea;
-  color: #8a1c1c;
+  background: var(--surface-error);
+  color: var(--danger-strong);
 }
 
 .brand {
@@ -140,14 +138,14 @@ h2 {
   display: grid;
   place-items: center;
   padding: 1rem;
-  background: var(--green);
+  background: var(--accent-strong);
 }
 
 .auth-card {
   width: min(430px, 100%);
   padding: 1.5rem;
   border-radius: 0.75rem;
-  background: var(--white);
+  background: var(--surface);
   box-shadow: 0 12px 40px rgb(0 0 0 / 20%);
 }
 
@@ -169,10 +167,13 @@ h2 {
 
 .summary-card,
 .dashboard-columns > div,
-.app-main section {
+.app-main section,
+.form-grid,
+.customer-context-card,
+.detail-section {
   border: 1px solid var(--line);
   border-radius: 0.5rem;
-  background: var(--white);
+  background: var(--surface);
 }
 
 .summary-card {
@@ -181,7 +182,7 @@ h2 {
   min-height: 100px;
   justify-content: center;
   align-items: center;
-  color: var(--green);
+  color: var(--accent-strong);
   text-decoration: none;
 }
 
@@ -190,8 +191,15 @@ h2 {
 }
 
 .dashboard-columns > div,
-.app-main section {
+.app-main section,
+.customer-context-card,
+.detail-section {
   padding: 1rem;
+}
+
+.customer-context-card,
+.detail-section {
+  margin-bottom: 1rem;
 }
 
 .compact-list {
@@ -217,8 +225,8 @@ button {
   border: 0;
   border-radius: 0.35rem;
   padding: 0.7rem 1rem;
-  background: var(--green-light);
-  color: var(--white);
+  background: var(--accent);
+  color: var(--surface);
   font: inherit;
   font-weight: 700;
   text-decoration: none;
@@ -229,8 +237,8 @@ button {
   display: inline-flex;
   align-items: center;
   margin: 0.1rem;
-  background: #e8eeea;
-  color: var(--green);
+  background: var(--surface-notice);
+  color: var(--accent-strong);
 }
 
 .danger {
@@ -242,17 +250,7 @@ button {
   grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
   gap: 1rem;
   padding: 1rem;
-  border: 1px solid var(--line);
-  border-radius: 0.5rem;
-  background: var(--white);
-}
-
-.customer-context-card {
   margin-bottom: 1rem;
-  padding: 1rem;
-  border: 1px solid var(--line);
-  border-radius: 0.5rem;
-  background: var(--white);
 }
 
 .customer-context-heading h2 {
@@ -266,33 +264,21 @@ button {
   margin: 0;
 }
 
-.customer-context-card dl div {
+.customer-context-card dl div,
+.detail-grid div {
   min-width: 0;
   padding: 0.65rem;
   border-radius: 0.35rem;
-  background: #edf1ef;
+  background: var(--surface-muted);
 }
 
-.customer-context-card dt {
+.customer-context-card dt,
+.detail-grid dt {
   color: var(--muted);
   font-size: 0.75rem;
   font-weight: 700;
   letter-spacing: 0.04em;
   text-transform: uppercase;
-}
-
-.customer-context-card dd {
-  margin: 0.2rem 0 0;
-  overflow-wrap: anywhere;
-  font-weight: 700;
-}
-
-.detail-section {
-  margin-bottom: 1rem;
-  padding: 1rem;
-  border: 1px solid var(--line);
-  border-radius: 0.5rem;
-  background: var(--white);
 }
 
 .detail-grid {
@@ -302,21 +288,7 @@ button {
   margin: 0;
 }
 
-.detail-grid div {
-  min-width: 0;
-  padding: 0.65rem;
-  border-radius: 0.35rem;
-  background: #edf1ef;
-}
-
-.detail-grid dt {
-  color: var(--muted);
-  font-size: 0.75rem;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-}
-
+.customer-context-card dd,
 .detail-grid dd {
   margin: 0.2rem 0 0;
   overflow-wrap: anywhere;
@@ -390,9 +362,9 @@ select,
 textarea {
   box-sizing: border-box;
   width: 100%;
-  border: 1px solid #66746f;
+  border: 1px solid var(--control-border);
   border-radius: 0.35rem;
-  background: var(--white);
+  background: var(--surface);
   color: var(--ink);
   font: inherit;
   padding: 0.65rem;
@@ -405,7 +377,7 @@ select {
 
 input::placeholder,
 textarea::placeholder {
-  color: #65716c;
+  color: var(--placeholder);
   opacity: 1;
 }
 
@@ -434,7 +406,7 @@ textarea {
   overflow-x: auto;
   border: 1px solid var(--line);
   border-radius: 0.5rem;
-  background: var(--white);
+  background: var(--surface);
 }
 
 table {
@@ -450,7 +422,7 @@ td {
 }
 
 th {
-  background: #edf1ef;
+  background: var(--surface-muted);
 }
 
 @media (max-width: 700px) {

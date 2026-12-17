@@ -2,7 +2,7 @@
 
 ## Project status and entry points
 
-SpaManager is an early-stage Python/HTML scaffold for a CRM serving spa, hot tub, and water-fountain businesses. `app.py` is the current entry point, but it contains only the Python shebang; the files under `blueprints/` and `templates/` are also placeholders. Do not describe planned features as implemented.
+SpaManager is a Flask-based CRM for spa, hot tub, and water-fountain businesses. `app.py` is the local development entry point, and `flask_app.py` exposes the application factory. Do not describe planned features as implemented.
 
 The product model is intentionally relational:
 
@@ -24,7 +24,7 @@ No project-defined build, test, lint, formatting, dependency, or packaging confi
 When adding tooling, update the relevant documentation and dependency manifest in the same change. Until then, a lightweight syntax check is:
 
 ```powershell
-python -m compileall app.py blueprints
+python -m compileall app.py flask_app.py spa_manager_app.py
 ```
 
 ## Configuration and pricing
