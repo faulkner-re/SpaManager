@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""Run the SpaManager web application."""
+"""
+Run the SpaManager web application.
+"""
 
 from __future__ import annotations
 
@@ -16,14 +18,11 @@ from spa_manager_app import (
 from spa_manager_security import SecretManager, SessionStore
 from spa_manager_storage import JsonRepository
 
-
 APP_ROOT = Path(__file__).resolve().parent
 RELEASE_FILE = APP_ROOT / "release.ini"
 
-
 def load_release_metadata() -> tuple[str, str]:
     """Load application version and last push date.
-
     Returns:
         Tuple containing the version and ISO-8601 last push date.
     """
@@ -36,7 +35,6 @@ def load_release_metadata() -> tuple[str, str]:
     if not version or not last_push_date:
         raise ValueError("release.ini must contain version and last_push_date")
     return version, last_push_date
-
 
 def main() -> None:
     """Start the configured local web server."""
