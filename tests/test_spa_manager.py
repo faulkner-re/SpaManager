@@ -10,6 +10,7 @@ import unittest
 from pathlib import Path
 
 from cryptography.fernet import Fernet
+from flask import abort
 from werkzeug.serving import make_server as make_werkzeug_server
 
 from app import create_app
@@ -30,6 +31,7 @@ from spa_manager_security import (
     SecretManager,
     SessionStore,
     hash_password,
+    protect_route,
     verify_password,
 )
 from spa_manager_storage import (
@@ -812,8 +814,8 @@ class JsonRepositoryTests(unittest.TestCase):
     def test_service_prices_load_from_sku_file(self) -> None:
         sku_file = Path(__file__).resolve().parents[1] / "sku.ini"
         prices = load_service_prices(sku_file)
-        self.assertEqual(prices["HOURLY_SERVICE"], "25")
-        self.assertEqual(prices["BASIC_SERVICE"], "75")
+        self.assertEqual(prices["HOURLY_SERVICE"], "85")
+        self.assertEqual(prices["BASIC_SERVICE"], "120")
 
     def test_visit_service_fields_are_validated(self) -> None:
         customer = self.repository.create_record(
@@ -979,7 +981,7 @@ class HttpApplicationTests(unittest.TestCase):
             self.assertIn("sku.ini", settings_body)
             self.assertIn("<td>HOURLY_SERVICE</td>", settings_body)
             self.assertIn("<td>BASIC_SERVICE</td>", settings_body)
-            self.assertIn("<td>75</td>", settings_body)
+            self.assertIn("<td>120</td>", settings_body)
 
             connection.close()
             connection = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
@@ -1126,7 +1128,7 @@ class HttpApplicationTests(unittest.TestCase):
                 and str(saved_visit.get("service_sku")) == "BASIC_SERVICE"
             ]
             self.assertEqual(len(saved_visits), 1)
-            self.assertEqual(saved_visits[0]["billable_value"], 75.0)
+            self.assertEqual(saved_visits[0]["billable_value"], 120.0)
             repository.update_record(
                 "visits",
                 str(saved_visits[0]["id"]),
@@ -1207,7 +1209,7 @@ class HttpApplicationTests(unittest.TestCase):
             detail_connection.close()
             self.assertEqual(service_detail_response.status, 200)
             self.assertIn("Basic Service", service_detail_body)
-            self.assertIn("$75.00", service_detail_body)
+            self.assertIn("$120.00", service_detail_body)
             self.assertNotIn("Water Readings", service_detail_body)
             self.assertNotIn("Chemical Notes", service_detail_body)
             self.assertIn("pH Value", service_detail_body)
@@ -1471,6 +1473,108 @@ class AccessibilityHttpTests(unittest.TestCase):
         self.assertEqual(location, "/customers?notice=saved")
         _, _, body, _ = self._request("GET", location)
         self.assertIn("Record saved.", body)
+
+
+class RouteProtectionTests(unittest.TestCase):
+    """Test reusable authentication and role protection for Flask routes."""
+
+    def setUp(self) -> None:
+        self.temporary_directory = tempfile.TemporaryDirectory()
+        data_directory = Path(self.temporary_directory.name) / "data"
+        secret_manager = SecretManager.create(
+            data_directory / ".secret-key",
+            Fernet.generate_key().decode("ascii"),
+        )
+        repository = JsonRepository(data_directory, secret_manager)
+        settings = ApplicationSettings(
+            host="127.0.0.1",
+            port=0,
+            data_directory=data_directory,
+            session_lifetime_seconds=60,
+            sku_file=Path(__file__).resolve().parents[1] / "sku.ini",
+        )
+        self.session_store = SessionStore(60)
+        application = SpaManagerApplication(
+            settings=settings,
+            repository=repository,
+            session_store=self.session_store,
+            service_prices=load_service_prices(settings.sku_file),
+        )
+        self.app = create_app(application)
+        self.client = self.app.test_client()
+
+        @self.app.get("/protected-test")
+        @protect_route()
+        def protected_test() -> str:
+            return "authorized"
+
+        @self.app.get("/admin-test")
+        @protect_route("admin")
+        def admin_test() -> str:
+            return "admin authorized"
+
+        @self.app.get("/error-400-test")
+        def error_400_test() -> str:
+            abort(400)
+
+        @self.app.get("/error-403-test")
+        def error_403_test() -> str:
+            abort(403)
+
+        @self.app.get("/error-500-test")
+        def error_500_test() -> str:
+            raise RuntimeError("test failure")
+
+    def tearDown(self) -> None:
+        self.temporary_directory.cleanup()
+
+    def test_unauthenticated_request_redirects_to_login(self) -> None:
+        response = self.client.get("/protected-test")
+
+        self.assertEqual(response.status_code, 303)
+        self.assertEqual(response.headers["Location"], "/login")
+
+    def test_authenticated_request_is_authorized(self) -> None:
+        token, _ = self.session_store.create("admin")
+        self.client.set_cookie("spa_manager_session", token)
+
+        response = self.client.get("/protected-test")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_data(as_text=True), "authorized")
+
+    def test_authenticated_user_without_required_role_is_forbidden(self) -> None:
+        repository = self.app.extensions["spa_manager"].repository
+        repository.create_record(
+            "users",
+            {
+                "username": "staff",
+                "password_hash": hash_password("test-password"),
+                "role": "user",
+            },
+        )
+        token, _ = self.session_store.create("staff")
+        self.client.set_cookie("spa_manager_session", token)
+
+        response = self.client.get("/admin-test")
+
+        self.assertEqual(response.status_code, 403)
+        self.assertIn("Forbidden", response.get_data(as_text=True))
+
+    def test_http_error_handlers_render_user_facing_pages(self) -> None:
+        expected_pages = (
+            ("/error-400-test", 400, "Bad request"),
+            ("/error-403-test", 403, "Forbidden"),
+            ("/missing-test", 404, "Page not found"),
+            ("/error-500-test", 500, "Server error"),
+        )
+
+        for path, status_code, heading in expected_pages:
+            with self.subTest(path=path):
+                response = self.client.get(path)
+
+                self.assertEqual(response.status_code, status_code)
+                self.assertIn(heading, response.get_data(as_text=True))
 
 
 if __name__ == "__main__":

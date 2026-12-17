@@ -10,15 +10,20 @@ import os
 import secrets
 import time
 from dataclasses import dataclass
+from functools import wraps
 from pathlib import Path
-from typing import Optional
+from typing import Callable, Optional, ParamSpec, TypeVar
 
 from cryptography.fernet import Fernet, InvalidToken
+from flask import abort, current_app, make_response, request
 
 PASSWORD_ITERATIONS = 600_000
 SALT_BYTES = 16
 SESSION_BYTES = 32
 ENCRYPTED_VALUE_PREFIX = "encrypted:v1:"
+
+ViewParameters = ParamSpec("ViewParameters")
+ViewResult = TypeVar("ViewResult")
 
 @dataclass(frozen=True)
 class SecretManager:
@@ -159,3 +164,50 @@ class SessionStore:
         ]
         for token in expired_tokens:
             self._sessions.pop(token, None)
+
+
+def protect_route(
+    *required_roles: str,
+) -> Callable[
+    [Callable[ViewParameters, ViewResult]],
+    Callable[ViewParameters, ViewResult],
+]:
+    """Protect a Flask route with authentication and optional role checks.
+
+    Args:
+        required_roles: Optional roles allowed to access the route. A user
+            with any one of the roles is authorized.
+
+    Returns:
+        A decorator that redirects unauthenticated requests to ``/login`` and
+        returns a 403 response for authenticated users without an allowed role.
+    """
+    allowed_roles = frozenset(required_roles)
+
+    def decorator(
+        view: Callable[ViewParameters, ViewResult],
+    ) -> Callable[ViewParameters, ViewResult]:
+        @wraps(view)
+        def protected_view(
+            *args: ViewParameters.args,
+            **kwargs: ViewParameters.kwargs,
+        ) -> ViewResult:
+            application = current_app.extensions["spa_manager"]
+            token = request.cookies.get("spa_manager_session", "")
+            session = application.session_store.get(token)
+            if session is None:
+                response = make_response("", 303)
+                response.headers["Location"] = "/login"
+                return response  # type: ignore[return-value]
+
+            if allowed_roles:
+                user = application.repository.find_user(session.username)
+                role = str(user.get("role", "admin")) if user else ""
+                if role not in allowed_roles:
+                    return abort(403)
+
+            return view(*args, **kwargs)
+
+        return protected_view
+
+    return decorator

@@ -163,6 +163,7 @@ class SpaManagerViews:
             {
                 "username": username,
                 "password_hash": hash_password(password),
+                "role": "admin",
             },
         )
         self._login(form)

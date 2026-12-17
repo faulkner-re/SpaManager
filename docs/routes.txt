@@ -143,6 +143,13 @@ GET  /static/styles.css
 GET  /static/app.js
      Serve the shared browser JavaScript.
 
+Error responses
+---------------
+
+400, 403, 404, 500
+     Render a user-facing error page using the shared SpaManager styling.
+     Internal server errors include a correlation ID for support diagnostics.
+
 Route behavior
 --------------
 
