@@ -303,10 +303,7 @@ class SpaManagerViews:
                     "NAME": _customer_display_name(customer),
                     "PHONE": str(customer.get("phone", "")),
                     "STATUS": str(
-                        customer.get(
-                            "lead_status",
-                            customer.get("status", ""),
-                        )
+                        customer.get("lead_status", "")
                     ),
                     "ID": str(customer["id"]),
                 },
@@ -348,8 +345,8 @@ class SpaManagerViews:
             ("Name", _customer_display_name(record)),
             ("Phone", str(record.get("phone", ""))),
             ("Email", str(record.get("email", ""))),
-            ("Preferred Contact Method", str(record.get("preferred_contact_method", record.get("preferred_contact", "")))),
-            ("Lead Status", str(record.get("lead_status", record.get("status", "")))),
+            ("Preferred Contact Method", str(record.get("preferred_contact_method", ""))),
+            ("Lead Status", str(record.get("lead_status", ""))),
             ("Referral Source", str(record.get("referral_source", ""))),
             ("Billing Preference", str(record.get("billing_preference", ""))),
             ("Start Date", str(record.get("start_date", ""))),
@@ -383,7 +380,7 @@ class SpaManagerViews:
             _option_html(option, referral_source == option)
             for option in REFERRAL_SOURCES
         )
-        lead_status = str(record.get("lead_status", record.get("status", "")))
+        lead_status = str(record.get("lead_status", ""))
         lead_status_options = "".join(
             _option_html(option, lead_status == option)
             for option in LEAD_STATUSES
@@ -394,11 +391,7 @@ class SpaManagerViews:
             for option in BILLING_PREFERENCES
         )
         preferred_contact_method = str(
-            record.get(
-                "preferred_contact_method",
-                record.get("preferred_contact", "Text"),
-            )
-            or "Text"
+            record.get("preferred_contact_method", "Text") or "Text"
         )
         preferred_contact_options = "".join(
             _option_html(option, preferred_contact_method == option)
@@ -544,7 +537,7 @@ class SpaManagerViews:
             ("Customer", customer_name),
             ("Site Nickname", str(record.get("site_nickname", ""))),
             ("Visit Frequency", str(record.get("visit_frequency", ""))),
-            ("Street Address", str(record.get("street_address", record.get("service_address", "")))),
+            ("Street Address", str(record.get("street_address", ""))),
             ("Street Address 2", str(record.get("street_address_2", ""))),
             ("City", str(record.get("city", ""))),
             ("State", str(record.get("state", "WA"))),
@@ -637,7 +630,7 @@ class SpaManagerViews:
             f"<input type=\"hidden\" name=\"id\" value=\"{html.escape(str(record.get('id', '')))}\">"
             f"<label>Customer<select name=\"customer_id\" required aria-describedby=\"validation-instructions\">{options}</select></label>"
             f"{_text_field('site_nickname', 'Site Nickname', str(record.get('site_nickname', '')))}"
-            f"{_text_field('street_address', 'Street Address', str(record.get('street_address', record.get('service_address', ''))), True, 'street-address')}"
+            f"{_text_field('street_address', 'Street Address', str(record.get('street_address', '')), True, 'street-address')}"
             f"{_text_field('street_address_2', 'Street Address 2', str(record.get('street_address_2', '')), False, 'address-line2')}"
             f"{_text_field('city', 'City', str(record.get('city', '')), True, 'address-level2')}"
             f"<label>State<select name=\"state\" required aria-describedby=\"validation-instructions\">{state_options}</select></label>"
@@ -691,13 +684,6 @@ class SpaManagerViews:
             "city": city,
             "state": state,
             "zip_code": zip_code,
-            "service_address": _full_property_address(
-                street_address,
-                street_address_2,
-                city,
-                state,
-                zip_code,
-            ),
             "access_code": _first(form, "access_code").strip(),
             "pets": pets_checked,
             "pets_note": _first(form, "pets_note").strip() if pets_checked else "",
@@ -833,11 +819,7 @@ class SpaManagerViews:
         if not default_property and properties:
             default_property = str(properties[0].get("id", ""))
         primary_sanitizer = str(
-            record.get(
-                "primary_sanitizer_type",
-                record.get("sanitizer_type", ""),
-            )
-            or ""
+            record.get("primary_sanitizer_type", "") or ""
         )
         primary_sanitizer_options = "".join(
             _option_html(option, primary_sanitizer == option)
@@ -1669,7 +1651,7 @@ def _number_field(
     )
 
 def _customer_display_name(customer: dict[str, object]) -> str:
-    """Return a customer display name with legacy JSON compatibility."""
+    """Return a customer display name."""
     first_name = str(customer.get("first_name", "")).strip()
     last_name = str(customer.get("last_name", "")).strip()
     if first_name or last_name:
@@ -1717,14 +1699,10 @@ def _customer_context_card(
         phone = str(customer.get("phone", "")).strip() or "Not set"
         email = str(customer.get("email", "")).strip() or "Not set"
         preferred_contact = str(
-            customer.get("preferred_contact_method")
-            or customer.get("preferred_contact")
-            or ""
+            customer.get("preferred_contact_method") or ""
         ).strip() or "Not set"
         lead_status = str(
-            customer.get("lead_status")
-            or customer.get("status")
-            or ""
+            customer.get("lead_status") or ""
         ).strip() or "Not set"
         billing_preference = str(
             customer.get("billing_preference", "")
@@ -1763,7 +1741,7 @@ def _property_display_address(prop: dict[str, object]) -> str:
             address_parts.append(city_state_zip)
         address = ", ".join(address_parts)
     else:
-        address = str(prop.get("service_address", "")).strip()
+        address = ""
     if site_nickname:
         return f"{site_nickname} — {address}" if address else site_nickname
     return address
@@ -1789,20 +1767,6 @@ def _hot_tub_display_name(tub: dict[str, object]) -> str:
         if part
     )
     return make_model or "Hot Tub"
-
-def _full_property_address(
-    street_address: str,
-    street_address_2: str,
-    city: str,
-    state: str,
-    zip_code: str,
-) -> str:
-    """Build a compatibility display string for legacy property consumers."""
-    address_lines = [street_address]
-    if street_address_2:
-        address_lines.append(street_address_2)
-    address_lines.append(" ".join(part for part in (city, state, zip_code) if part))
-    return ", ".join(part for part in address_lines if part)
 
 def _is_valid_phone(phone: str) -> bool:
     """Return whether a phone value contains 7 to 15 digits."""

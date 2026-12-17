@@ -244,8 +244,6 @@ class JsonRepositoryTests(unittest.TestCase):
         self.assertEqual(loaded_visit["total_alkalinity"], "80")
         self.assertEqual(loaded_visit["water_temperature"], "102.5")
         self.assertEqual(loaded_visit["calcium_hardness"], "250")
-        self.assertNotIn("water_readings", loaded_visit)
-        self.assertNotIn("chemical_notes", loaded_visit)
 
     def test_sensitive_property_fields_are_encrypted_in_json(self) -> None:
         customer = self.repository.create_record(
@@ -376,28 +374,6 @@ class JsonRepositoryTests(unittest.TestCase):
                 },
             )
 
-    def test_legacy_property_address_is_readable(self) -> None:
-        customer = self.repository.create_record(
-            "customers",
-            {"first_name": "Alex", "last_name": "Customer"},
-        )
-        property_directory = self.data_directory / "properties"
-        legacy_record = {
-            "id": "legacy-property",
-            "schema_version": 1,
-            "customer_id": customer["id"],
-            "service_address": "123 Water Way",
-            "created_at": "2026-12-12T00:00:00+00:00",
-            "updated_at": "2026-12-12T00:00:00+00:00",
-        }
-        (property_directory / "legacy-property.json").write_text(
-            json.dumps(legacy_record),
-            encoding="utf-8",
-        )
-
-        prop = self.repository.get_record("properties", "legacy-property")
-        self.assertEqual(prop["street_address"], "123 Water Way")
-        self.assertEqual(prop["state"], "WA")
 
     def test_malformed_json_is_reported(self) -> None:
         customer_directory = self.data_directory / "customers"
@@ -635,37 +611,6 @@ class JsonRepositoryTests(unittest.TestCase):
                 },
             )
 
-    def test_legacy_hot_tub_cover_size_is_readable(self) -> None:
-        customer = self.repository.create_record(
-            "customers",
-            {"first_name": "Alex", "last_name": "Customer"},
-        )
-        prop = self.repository.create_record(
-            "properties",
-            {
-                "customer_id": customer["id"],
-                "street_address": "123 Water Way",
-                "city": "Issaquah",
-            },
-        )
-        hot_tub_directory = self.data_directory / "hot_tubs"
-        legacy_record = {
-            "id": "legacy-hot-tub",
-            "schema_version": 1,
-            "property_id": prop["id"],
-            "cover_size": "84 x 84 x 34",
-            "sanitizer_type": "Bromine",
-            "created_at": "2026-12-12T00:00:00+00:00",
-            "updated_at": "2026-12-12T00:00:00+00:00",
-        }
-        (hot_tub_directory / "legacy-hot-tub.json").write_text(
-            json.dumps(legacy_record),
-            encoding="utf-8",
-        )
-        loaded = self.repository.get_record("hot_tubs", "legacy-hot-tub")
-        self.assertEqual(loaded["cover_size"], "84 x 84 x 34")
-        self.assertEqual(loaded["cover_width_inches"], "")
-        self.assertEqual(loaded["primary_sanitizer_type"], "Bromine")
 
     def test_customer_lead_status_validation(self) -> None:
         with self.assertRaises(DataValidationError):
@@ -688,29 +633,6 @@ class JsonRepositoryTests(unittest.TestCase):
         )
         self.assertEqual(customer["lead_status"], "Active Customer")
 
-    def test_legacy_customer_name_is_readable(self) -> None:
-        customer_directory = self.data_directory / "customers"
-        legacy_record = {
-            "id": "legacy-customer",
-            "schema_version": 1,
-            "name": "Mat",
-            "status": "Lead",
-            "created_at": "2026-12-12T00:00:00+00:00",
-            "updated_at": "2026-12-12T00:00:00+00:00",
-        }
-        (customer_directory / "legacy-customer.json").write_text(
-            json.dumps(legacy_record),
-            encoding="utf-8",
-        )
-
-        customers = self.repository.list_records("customers")
-        legacy_customer = next(
-            customer
-            for customer in customers
-            if customer["id"] == "legacy-customer"
-        )
-        self.assertEqual(legacy_customer["first_name"], "Mat")
-        self.assertEqual(legacy_customer["lead_status"], "Lead")
 
     def test_visit_date_and_time_validation(self) -> None:
         customer = self.repository.create_record(
@@ -1059,8 +981,6 @@ class HttpApplicationTests(unittest.TestCase):
             self.assertIn('value="BASIC_SERVICE"', visit_form_body)
             self.assertIn("Basic Service", visit_form_body)
             self.assertIn('name="work_notes"', visit_form_body)
-            self.assertNotIn('name="water_readings"', visit_form_body)
-            self.assertNotIn('name="chemical_notes"', visit_form_body)
             self.assertNotIn('name="task_checklist"', visit_form_body)
 
             csrf_marker = 'name="csrf_token" value="'
@@ -1136,9 +1056,7 @@ class HttpApplicationTests(unittest.TestCase):
                 "visits",
                 str(saved_visits[0]["id"]),
                 {
-                    "water_readings": "Legacy reading",
-                    "chemical_notes": "Legacy chemical note",
-                    "task_checklist": "Legacy task",
+                    "task_checklist": "Skim surface",
                 },
             )
             edit_connection = http.client.HTTPConnection(
@@ -1155,8 +1073,6 @@ class HttpApplicationTests(unittest.TestCase):
             edit_body = edit_response.read().decode("utf-8")
             edit_connection.close()
             self.assertEqual(edit_response.status, 200)
-            self.assertNotIn('name="water_readings"', edit_body)
-            self.assertNotIn('name="chemical_notes"', edit_body)
             self.assertNotIn('name="task_checklist"', edit_body)
             self.assertIn('name="work_notes"', edit_body)
             edit_visit_body = urllib.parse.urlencode(
@@ -1193,9 +1109,7 @@ class HttpApplicationTests(unittest.TestCase):
                 "visits",
                 str(saved_visits[0]["id"]),
             )
-            self.assertNotIn("water_readings", edited_visit)
-            self.assertNotIn("chemical_notes", edited_visit)
-            self.assertEqual(edited_visit["task_checklist"], "Legacy task")
+            self.assertEqual(edited_visit["task_checklist"], "Skim surface")
             self.assertEqual(edited_visit["work_notes"], "Updated work note")
             detail_connection = http.client.HTTPConnection(
                 "127.0.0.1",
