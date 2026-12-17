@@ -17,6 +17,7 @@ from spa_manager_app import (
     _customer_context_card,
     _number_field,
     _property_customer_name,
+    _render_template,
     _text_field,
     load_settings,
     load_service_prices,
@@ -65,6 +66,32 @@ class JsonRepositoryTests(unittest.TestCase):
         self.assertIn("border: 1px solid #66746f;", stylesheet)
         self.assertIn("color: #65716c;", stylesheet)
         self.assertNotIn(".visit-form input", stylesheet)
+
+    def test_blueprint_pages_are_rendered_from_templates(self) -> None:
+        repository_root = Path(__file__).resolve().parent.parent
+        for feature in ("customers", "hot_tubs", "visits"):
+            for page in ("list.html", "detail.html", "form.html"):
+                self.assertTrue(
+                    (repository_root / "templates" / feature / page).is_file()
+                )
+        for blueprint in (repository_root / "blueprints").glob("*.py"):
+            source = blueprint.read_text(encoding="utf-8")
+            self.assertNotIn("<section", source)
+            self.assertNotIn("<style", source)
+
+    def test_blueprint_template_escapes_scalar_values(self) -> None:
+        rendered = _render_template(
+            "customers/list-row.html",
+            {
+                "NAME": '<script>alert("x")</script>',
+                "PHONE": "555-0100",
+                "STATUS": "Active",
+                "ID": "customer-1",
+            },
+        )
+
+        self.assertIn("&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt;", rendered)
+        self.assertNotIn("<script>", rendered)
 
     def test_customer_context_updates_are_live(self) -> None:
         context_card = _customer_context_card(
