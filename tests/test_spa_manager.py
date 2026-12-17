@@ -10,18 +10,21 @@ import unittest
 from pathlib import Path
 
 from cryptography.fernet import Fernet
+from werkzeug.serving import make_server as make_werkzeug_server
 
-from spa_manager_app import (
+from app import create_app
+from config import (
     ApplicationSettings,
+    load_settings,
+    load_service_prices,
+)
+from spa_manager_views import (
     SpaManagerApplication,
     _customer_context_card,
     _number_field,
     _property_customer_name,
     _render_template,
     _text_field,
-    load_settings,
-    load_service_prices,
-    make_server,
 )
 from spa_manager_security import (
     SecretManager,
@@ -33,6 +36,16 @@ from spa_manager_storage import (
     DataValidationError,
     JsonRepository,
 )
+
+
+def make_server(application: SpaManagerApplication) -> object:
+    """Build a Werkzeug server for HTTP integration tests."""
+    return make_werkzeug_server(
+        application.settings.host,
+        application.settings.port,
+        create_app(application),
+        threaded=True,
+    )
 
 
 class JsonRepositoryTests(unittest.TestCase):
@@ -74,11 +87,11 @@ class JsonRepositoryTests(unittest.TestCase):
                 self.assertTrue(
                     (repository_root / "templates" / feature / page).is_file()
                 )
-        flask_app_source = (repository_root / "flask_app.py").read_text(
+        app_source = (repository_root / "app.py").read_text(
             encoding="utf-8"
         )
-        self.assertIn("def create_app(", flask_app_source)
-        self.assertIn("@app.get(\"/customers\")", flask_app_source)
+        self.assertIn("def create_app(", app_source)
+        self.assertIn("@app.get(\"/customers\")", app_source)
 
     def test_blueprint_template_escapes_scalar_values(self) -> None:
         rendered = _render_template(
