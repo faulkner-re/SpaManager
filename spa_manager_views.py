@@ -1319,12 +1319,6 @@ class SpaManagerViews:
             getattr(session, "csrf_token"),
         )
 
-    def _parse_post_form(self) -> dict[str, list[str]]:
-        """Parse a bounded URL-encoded form request."""
-        if request.content_length and request.content_length > 1_000_000:
-            return {}
-        return request.form.to_dict(flat=False)
-
     def _send_error_page(
         self,
         message: str,
@@ -1394,15 +1388,7 @@ class SpaManagerViews:
 
     def _page(self, title: str, content: str) -> str:
         """Render the authenticated application shell."""
-        template_path = TEMPLATES_DIRECTORY / "base.html"
-        if template_path.exists():
-            template = template_path.read_text(encoding="utf-8")
-        else:
-            template = (
-                "<!doctype html><html><head><meta charset=\"utf-8\"><title>{{TITLE}}</title>"
-                "<link rel=\"stylesheet\" href=\"/static/styles.css\"></head>"
-                "<body><main>{{CONTENT}}</main></body></html>"
-            )
+        template = (TEMPLATES_DIRECTORY / "base.html").read_text(encoding="utf-8")
         current_path = request.path
         for key, href in NAV_ITEMS:
             template = template.replace(
