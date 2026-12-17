@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""HTTP application for the SpaManager MVP."""
+"""
+HTTP application for the SpaManager MVP.
+"""
 
 from __future__ import annotations
 
@@ -82,7 +84,6 @@ US_STATES = (
     "SD", "TN", "TX", "UT", "VT", "VA", "WA", "WV", "WI", "WY",
 )
 
-
 class ApplicationSettings:
     """Application configuration loaded from config.ini and environment variables."""
 
@@ -100,7 +101,6 @@ class ApplicationSettings:
         self.session_lifetime_seconds = session_lifetime_seconds
         self.sku_file = sku_file
 
-
 class SpaManagerApplication:
     """Hold application dependencies for HTTP handlers."""
 
@@ -116,13 +116,10 @@ class SpaManagerApplication:
         self.session_store = session_store
         self.service_prices = service_prices
 
-
 def load_settings() -> ApplicationSettings:
     """Load server, data, session, and SKU settings.
-
     Returns:
         Validated application settings.
-
     Raises:
         ValueError: If configured values are invalid.
     """
@@ -161,7 +158,6 @@ def load_settings() -> ApplicationSettings:
         sku_file=APP_ROOT / "sku.ini",
     )
 
-
 def load_service_prices(sku_file: Path) -> dict[str, str]:
     """Load service prices from a KEY=VALUE SKU file."""
     prices: dict[str, str] = {}
@@ -176,7 +172,6 @@ def load_service_prices(sku_file: Path) -> dict[str, str]:
             prices[key.strip()] = value.strip()
     return prices
 
-
 NOTICE_MESSAGES = {
     "saved": "Record saved.",
     "deleted": "Record deleted.",
@@ -189,7 +184,6 @@ NAV_ITEMS = (
     ("VISITS", "/visits"),
     ("SETTINGS", "/settings"),
 )
-
 
 class SpaManagerHandler(BaseHTTPRequestHandler):
     """Serve the JSON-backed SpaManager UI and mutations."""
@@ -1639,19 +1633,16 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
             return ""
         return f"<p role=\"status\" class=\"notice\">{html.escape(message)}</p>"
 
-
 def _with_notice(location: str, notice: str) -> str:
     """Append a whitelisted notice key to a redirect location."""
     separator = "&" if "?" in location else "?"
     return f"{location}{separator}{urlencode({'notice': notice})}"
-
 
 def _current_nav_attribute(current_path: str, href: str) -> str:
     """Return aria-current for the navigation link matching the request path."""
     if current_path == href or current_path.startswith(f"{href}/"):
         return " aria-current=\"page\""
     return ""
-
 
 def _first(form: dict[str, list[str]], name: str) -> str:
     """Return the first form value or an empty string."""
@@ -1660,7 +1651,6 @@ def _first(form: dict[str, list[str]], name: str) -> str:
         return ""
     return values[0]
 
-
 def _query_first(query: dict[str, list[str]], name: str) -> str:
     """Return the first query-string value or an empty string."""
     values = query.get(name)
@@ -1668,13 +1658,11 @@ def _query_first(query: dict[str, list[str]], name: str) -> str:
         return ""
     return values[0]
 
-
 def _today_string() -> str:
     """Return today's ISO date."""
     from datetime import date
 
     return date.today().isoformat()
-
 
 def _now_time_string() -> str:
     """Return the current local time in 24-hour HH:MM format."""
@@ -1682,13 +1670,11 @@ def _now_time_string() -> str:
 
     return datetime.now().strftime("%H:%M")
 
-
 def _utc_timestamp() -> str:
     """Return an ISO-8601 UTC timestamp."""
     from datetime import datetime, timezone
 
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
-
 
 def _detail_page(
     title: str,
@@ -1718,14 +1704,12 @@ def _detail_page(
         f"{related}"
     )
 
-
 def _summary_card(title: str, count: int, link: str) -> str:
     """Render a dashboard summary card."""
     return (
         f"<a class=\"summary-card\" href=\"{html.escape(link)}\">"
         f"<strong>{html.escape(str(count))}</strong><span>{html.escape(title)}</span></a>"
     )
-
 
 def _visit_summary(visits: list[dict[str, object]], empty_message: str) -> str:
     """Render a compact visit summary list."""
@@ -1743,7 +1727,6 @@ def _visit_summary(visits: list[dict[str, object]], empty_message: str) -> str:
     )
     return f"<ul class=\"compact-list\">{items}</ul>"
 
-
 def _csrf_field(session: object) -> str:
     """Render a hidden CSRF field."""
     if session is None:
@@ -1752,7 +1735,6 @@ def _csrf_field(session: object) -> str:
         "<input type=\"hidden\" name=\"csrf_token\" value=\""
         f"{html.escape(str(getattr(session, 'csrf_token', '')))}\">"
     )
-
 
 def _text_field(
     name: str,
@@ -1779,7 +1761,6 @@ def _text_field(
         f"value=\"{html.escape(value)}\"{required_attribute}"
         f"{autocomplete_attribute}{described_by_attribute}></label>"
     )
-
 
 def _phone_field(
     name: str,
@@ -1810,7 +1791,6 @@ def _email_field(
         'aria-describedby="validation-instructions"></label>'
     )
 
-
 def _date_field(
     name: str,
     label: str,
@@ -1826,7 +1806,6 @@ def _date_field(
         'aria-describedby="validation-instructions"></label>'
     )
 
-
 def _time_field(
     name: str,
     label: str,
@@ -1841,7 +1820,6 @@ def _time_field(
         f"value=\"{html.escape(value)}\"{required_attribute} "
         'aria-describedby="validation-instructions"></label>'
     )
-
 
 def _number_field(
     name: str,
@@ -1871,7 +1849,6 @@ def _number_field(
         'aria-describedby="validation-instructions"></label>'
     )
 
-
 def _customer_display_name(customer: dict[str, object]) -> str:
     """Return a customer display name with legacy JSON compatibility."""
     first_name = str(customer.get("first_name", "")).strip()
@@ -1879,7 +1856,6 @@ def _customer_display_name(customer: dict[str, object]) -> str:
     if first_name or last_name:
         return f"{first_name} {last_name}".strip()
     return str(customer.get("name", "")).strip()
-
 
 def _property_customer_name(
     repository: JsonRepository,
@@ -1893,7 +1869,6 @@ def _property_customer_name(
     name = _customer_display_name(customer)
     return name or "Not set"
 
-
 def _property_customer_field(
     repository: JsonRepository,
     prop: dict[str, object],
@@ -1906,7 +1881,6 @@ def _property_customer_field(
         return "Not set"
     value = str(customer.get(field_name, "")).strip()
     return value or "Not set"
-
 
 def _customer_context_card(
     customer: dict[str, object] | None,
@@ -1951,7 +1925,6 @@ def _customer_context_card(
         "</dl></section>"
     )
 
-
 def _property_display_address(prop: dict[str, object]) -> str:
     """Return a concise property address for lists and selectors."""
     site_nickname = str(prop.get("site_nickname", "")).strip()
@@ -1976,14 +1949,12 @@ def _property_display_address(prop: dict[str, object]) -> str:
         return f"{site_nickname} — {address}" if address else site_nickname
     return address
 
-
 def _property_display_name(prop: dict[str, object]) -> str:
     """Return a property nickname or address fallback."""
     site_nickname = str(prop.get("site_nickname", "")).strip()
     if site_nickname:
         return site_nickname
     return _property_display_address(prop)
-
 
 def _hot_tub_display_name(tub: dict[str, object]) -> str:
     """Return a hot-tub nickname or make/model fallback."""
@@ -2000,7 +1971,6 @@ def _hot_tub_display_name(tub: dict[str, object]) -> str:
     )
     return make_model or "Hot Tub"
 
-
 def _full_property_address(
     street_address: str,
     street_address_2: str,
@@ -2015,18 +1985,15 @@ def _full_property_address(
     address_lines.append(" ".join(part for part in (city, state, zip_code) if part))
     return ", ".join(part for part in address_lines if part)
 
-
 def _is_valid_phone(phone: str) -> bool:
     """Return whether a phone value contains 7 to 15 digits."""
     digits = re.sub(r"\D", "", phone)
     allowed_characters = re.fullmatch(r"[0-9+(). -]+", phone)
     return allowed_characters is not None and 7 <= len(digits) <= 15
 
-
 def _is_valid_email(email: str) -> bool:
     """Return whether an email value passes a basic format check."""
     return re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email) is not None
-
 
 def _is_valid_iso_date(date_value: str) -> bool:
     """Return whether a date value is a valid ISO-8601 date."""
@@ -2038,13 +2005,11 @@ def _is_valid_iso_date(date_value: str) -> bool:
     except ValueError:
         return False
 
-
 def _is_valid_time(time_value: str) -> bool:
     """Return whether a time value is valid HH:MM."""
     import re
 
     return re.fullmatch(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]", time_value) is not None
-
 
 def _is_valid_zip_code(zip_code: str) -> bool:
     """Return whether a ZIP code uses US 5-digit or ZIP+4 format."""
@@ -2059,7 +2024,6 @@ def _is_valid_positive_dimension(dimension_value: str) -> bool:
         return False
     return numeric_value >= 0.0
 
-
 def _is_valid_numeric_reading(reading: str) -> bool:
     """Return whether a water chemistry reading is numeric."""
     try:
@@ -2067,7 +2031,6 @@ def _is_valid_numeric_reading(reading: str) -> bool:
         return math.isfinite(numeric_value)
     except ValueError:
         return False
-
 
 def _is_valid_service_price(price: str) -> bool:
     """Return whether a SKU price is a finite, non-negative number."""
@@ -2077,7 +2040,6 @@ def _is_valid_service_price(price: str) -> bool:
         return False
     return math.isfinite(numeric_price) and numeric_price >= 0.0
 
-
 def _is_valid_ph_value(ph_value: str) -> bool:
     """Return whether a pH value is numeric and within 0.0 through 14.0."""
     try:
@@ -2085,7 +2047,6 @@ def _is_valid_ph_value(ph_value: str) -> bool:
     except ValueError:
         return False
     return 0.0 <= numeric_value <= 14.0
-
 
 def _is_checked(value: object) -> bool:
     """Return whether a checkbox value is true."""
@@ -2095,12 +2056,10 @@ def _is_checked(value: object) -> bool:
         return value.strip().lower() in ("true", "1", "yes", "on")
     return False
 
-
 def _checkbox_value(form: dict[str, list[str]], name: str) -> bool:
     """Return whether a submitted checkbox is checked."""
     value = _first(form, name).strip().lower()
     return value in ("true", "1", "yes", "on")
-
 
 def _text_area(name: str, label: str, value: str) -> str:
     """Render a labeled text area."""
@@ -2111,7 +2070,6 @@ def _text_area(name: str, label: str, value: str) -> str:
         'aria-describedby="validation-instructions">'
         f"{html.escape(value)}</textarea></label>"
     )
-
 
 def _simple_checkbox_field(
     name: str,
@@ -2126,7 +2084,6 @@ def _simple_checkbox_field(
         f"value=\"{html.escape(label)}\"{checked_attribute}>"
         f"{html.escape(label)}</label>"
     )
-
 
 def _checkbox_field(
     name: str,
@@ -2151,7 +2108,6 @@ def _checkbox_field(
         "</div>"
     )
 
-
 def _delete_button(base_path: str, record_id: Optional[str]) -> str:
     """Render a delete form button when editing an existing record."""
     if not record_id:
@@ -2161,7 +2117,6 @@ def _delete_button(base_path: str, record_id: Optional[str]) -> str:
         f"formaction=\"{html.escape(base_path)}/{html.escape(record_id)}/delete\" "
         "class=\"danger\">Delete</button>"
     )
-
 
 def make_server(application: SpaManagerApplication) -> ThreadingHTTPServer:
     """Build a configured HTTP server."""
