@@ -1,9 +1,9 @@
 SpaManager routes
 =================
 
-The application uses a Flask application factory in flask_app.py. The
-JSON-backed domain and rendering helpers remain in spa_manager_app.py, while
-routes are registered explicitly by the Flask factory.
+The application uses a Flask application factory in app.py. Configuration is
+loaded by config.py, while JSON-backed domain and rendering helpers remain in
+spa_manager_views.py.
 
 Authentication
 --------------

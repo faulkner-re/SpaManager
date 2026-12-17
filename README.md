@@ -57,4 +57,4 @@ stored in process memory:
 gunicorn --workers 1 --bind 0.0.0.0:8080 "app:create_app()"
 ```
 
-The application factory is exposed as `create_app()` in `flask_app.py`.
+The application factory is exposed as `create_app()` in `app.py`.

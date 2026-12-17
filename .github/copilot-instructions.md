@@ -2,7 +2,7 @@
 
 ## Project status and entry points
 
-SpaManager is a Flask-based CRM for spa, hot tub, and water-fountain businesses. `app.py` is the local development entry point, and `flask_app.py` exposes the application factory. Do not describe planned features as implemented.
+SpaManager is a Flask-based CRM for spa, hot tub, and water-fountain businesses. `app.py` is the sole application entry point and exposes the Flask application factory. `config.py` owns validated configuration loading. Do not describe planned features as implemented.
 
 The product model is intentionally relational:
 
@@ -10,26 +10,26 @@ The product model is intentionally relational:
 
 Keep these records separate. A customer can have multiple properties, and a hot tub can change ownership when a property is sold. Visit records should retain timestamped readings, chemical notes, work notes, and task completion history.
 
-`README.md` contains the product direction. `notes.md` contains the current field requirements for login, dashboard, customers, properties, hot tubs, visits, and the future inventory module.
+`README.md` contains the product direction. Route behavior is documented in `docs/routes.txt`.
 
 ## Build, test, and lint
 
-No project-defined build, test, lint, formatting, dependency, or packaging configuration currently exists:
+No project-defined build, lint, or formatting configuration currently exists:
 
-- There is no `requirements.txt`, despite the README installation example referring to one.
-- There are no test files or configured test runner, so there is no repository-supported single-test command.
+- `requirements.txt` contains the runtime Flask, Gunicorn, and cryptography dependencies.
+- Tests use Python's standard `unittest` runner.
 - There is no configured linter or formatter.
-- The current application entry point can be invoked with `python app.py`, but it has no application behavior yet.
+- The application entry point is `python app.py`; the WSGI factory is `app:create_app()`.
 
 When adding tooling, update the relevant documentation and dependency manifest in the same change. Until then, a lightweight syntax check is:
 
 ```powershell
-python -m compileall app.py flask_app.py spa_manager_app.py
+python -m compileall app.py config.py spa_manager_views.py
 ```
 
 ## Configuration and pricing
 
-- `config.ini` is reserved for application/server configuration and is currently empty.
+- `config.ini` is reserved for non-secret application/server configuration.
 - `sku.ini` stores service prices as simple `KEY=VALUE` entries, including hourly, basic, premium, closing, and refill services.
 - `example_data/example_env` and `example_data/spa_manager.service` are deployment examples.
 - Keep secrets and environment-specific values out of tracked source. Gate and lockbox codes are sensitive: authentication and encryption are required before storing or displaying them.
