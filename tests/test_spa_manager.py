@@ -1561,6 +1561,62 @@ class RouteProtectionTests(unittest.TestCase):
         self.assertEqual(response.status_code, 403)
         self.assertIn("Forbidden", response.get_data(as_text=True))
 
+    def test_missing_role_is_forbidden(self) -> None:
+        repository = self.app.extensions["spa_manager"].repository
+        repository.create_record(
+            "users",
+            {
+                "username": "legacy",
+                "password_hash": hash_password("test-password"),
+            },
+        )
+        token, _ = self.session_store.create("legacy")
+        self.client.set_cookie("spa_manager_session", token)
+
+        response = self.client.get("/admin-test")
+
+        self.assertEqual(response.status_code, 403)
+
+    def test_admin_role_is_authorized(self) -> None:
+        repository = self.app.extensions["spa_manager"].repository
+        repository.create_record(
+            "users",
+            {
+                "username": "manager",
+                "password_hash": hash_password("test-password"),
+                "role": "admin",
+            },
+        )
+        token, _ = self.session_store.create("manager")
+        self.client.set_cookie("spa_manager_session", token)
+
+        response = self.client.get("/admin-test")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_data(as_text=True), "admin authorized")
+
+    def test_user_role_can_view_but_not_manage_records(self) -> None:
+        repository = self.app.extensions["spa_manager"].repository
+        repository.create_record(
+            "users",
+            {
+                "username": "technician",
+                "password_hash": hash_password("test-password"),
+                "role": "user",
+            },
+        )
+        token, _ = self.session_store.create("technician")
+        self.client.set_cookie("spa_manager_session", token)
+
+        self.assertEqual(self.client.get("/customers").status_code, 200)
+        self.assertEqual(self.client.get("/visits").status_code, 200)
+        self.assertEqual(self.client.get("/settings").status_code, 403)
+        self.assertEqual(self.client.get("/customers/new").status_code, 403)
+        self.assertEqual(
+            self.client.post("/customers", data={}).status_code,
+            403,
+        )
+
     def test_http_error_handlers_render_user_facing_pages(self) -> None:
         expected_pages = (
             ("/error-400-test", 400, "Bad request"),

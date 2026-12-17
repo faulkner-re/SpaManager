@@ -202,7 +202,7 @@ def protect_route(
 
             if allowed_roles:
                 user = application.repository.find_user(session.username)
-                role = str(user.get("role", "admin")) if user else ""
+                role = str(user.get("role", "")) if user else ""
                 if role not in allowed_roles:
                     return abort(403)
 
