@@ -21,7 +21,6 @@ from spa_manager_security import SecretManager
 
 SCHEMA_VERSION = 1
 
-REMOVED_VISIT_FIELDS = frozenset(("water_readings", "chemical_notes"))
 NOTE_MAX_LENGTH = 512
 REFERRAL_SOURCES = frozenset(
     {
@@ -161,16 +160,10 @@ class JsonRepository:
         self._validate_entity_name(entity_name)
         now = _utc_timestamp()
         new_record = deepcopy(record)
-        if entity_name == "visits":
-            for field_name in REMOVED_VISIT_FIELDS:
-                new_record.pop(field_name, None)
         if entity_name == "customers":
             new_record["preferred_contact_method"] = str(
-                new_record.get("preferred_contact_method")
-                or new_record.get("preferred_contact")
-                or "Text"
+                new_record.get("preferred_contact_method") or "Text"
             ).strip()
-            new_record.pop("preferred_contact", None)
         new_record["id"] = str(uuid.uuid4())
         new_record["schema_version"] = SCHEMA_VERSION
         new_record["created_at"] = now
@@ -192,17 +185,10 @@ class JsonRepository:
             raise KeyError(f"{entity_name} record not found: {record_id}")
         updated = deepcopy(existing)
         updated.update(deepcopy(changes))
-        if entity_name == "visits":
-            for field_name in REMOVED_VISIT_FIELDS:
-                updated.pop(field_name, None)
         if entity_name == "customers":
             updated["preferred_contact_method"] = str(
-                updated.get("preferred_contact_method")
-                or updated.get("preferred_contact")
-                or "Text"
+                updated.get("preferred_contact_method") or "Text"
             ).strip()
-            updated.pop("preferred_contact", None)
-        updated.pop("_legacy_customer_format", None)
         updated["id"] = record_id
         updated["schema_version"] = SCHEMA_VERSION
         updated["updated_at"] = _utc_timestamp()
@@ -247,9 +233,6 @@ class JsonRepository:
                 f"{record_path.name} must contain a JSON object"
             )
         entity_name = record_path.parent.name
-        if entity_name == "visits":
-            for field_name in REMOVED_VISIT_FIELDS:
-                record.pop(field_name, None)
         if record.get("schema_version") != SCHEMA_VERSION:
             raise DataValidationError(
                 f"{record_path.name} has unsupported schema_version"
@@ -276,9 +259,6 @@ class JsonRepository:
         record: dict[str, object],
     ) -> None:
         """Validate and atomically write one JSON record."""
-        if entity_name == "visits":
-            for field_name in REMOVED_VISIT_FIELDS:
-                record.pop(field_name, None)
         record_id = str(record["id"])
         self._validate_record(entity_name, record)
         stored_record = self._encrypt_sensitive_fields(entity_name, record)
@@ -344,8 +324,7 @@ class JsonRepository:
                     )
         if entity_name == "customers":
             self._require_text(record, "first_name")
-            if not record.pop("_legacy_customer_format", False):
-                self._require_text(record, "last_name")
+            self._require_text(record, "last_name")
             phone = record.get("phone")
             if phone is not None and phone != "":
                 if not isinstance(phone, str) or not _is_valid_phone(phone):
@@ -378,9 +357,8 @@ class JsonRepository:
             visit_frequency = record.get("visit_frequency")
             if visit_frequency not in ("", None) and visit_frequency not in VISIT_FREQUENCIES:
                 raise DataValidationError("Visit Frequency is invalid")
-            if not record.pop("_legacy_property_format", False):
-                self._require_text(record, "street_address")
-                self._require_text(record, "city")
+            self._require_text(record, "street_address")
+            self._require_text(record, "city")
             state = record.get("state")
             if state not in ("", None) and state not in US_STATES:
                 raise DataValidationError("State is invalid")
@@ -560,8 +538,6 @@ class JsonRepository:
         stored = deepcopy(record)
         if entity_name != "properties":
             return stored
-        for legacy_field_name in ("gate_code", "lockbox_code"):
-            stored.pop(legacy_field_name, None)
         access_code = stored.get("access_code")
         if isinstance(access_code, str) and access_code:
             stored["access_code"] = self.secret_manager.encrypt(access_code)
@@ -579,10 +555,6 @@ class JsonRepository:
         access_code = loaded.get("access_code")
         if isinstance(access_code, str) and access_code:
             loaded["access_code"] = self.secret_manager.decrypt(access_code)
-        for legacy_field_name in ("gate_code", "lockbox_code"):
-            legacy_value = loaded.get(legacy_field_name)
-            if isinstance(legacy_value, str) and legacy_value:
-                loaded[legacy_field_name] = self.secret_manager.decrypt(legacy_value)
         return loaded
 
     @staticmethod
@@ -635,46 +607,25 @@ def _utc_timestamp() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 def _normalize_customer_record(record: dict[str, object]) -> dict[str, object]:
-    """Normalize legacy customer records in memory."""
+    """Normalize customer text fields and derive the display name."""
     normalized = deepcopy(record)
-    has_first_name = "first_name" in normalized
-    has_last_name = "last_name" in normalized
-    if not has_first_name and not has_last_name:
-        normalized["_legacy_customer_format"] = True
     first_name = str(normalized.get("first_name", "")).strip()
     last_name = str(normalized.get("last_name", "")).strip()
-    if not first_name and not last_name:
-        legacy_name = str(normalized.get("name", "")).strip()
-        name_parts = legacy_name.rsplit(" ", 1)
-        if len(name_parts) == 2:
-            first_name = name_parts[0].strip()
-            last_name = name_parts[1].strip()
-        elif len(name_parts) == 1:
-            first_name = name_parts[0].strip()
-            last_name = ""
     normalized["first_name"] = first_name
     normalized["last_name"] = last_name
     normalized["name"] = f"{first_name} {last_name}".strip()
-    normalized["lead_status"] = str(
-        normalized.get("lead_status")
-        or normalized.get("status")
-        or ""
-    ).strip()
+    normalized["lead_status"] = str(normalized.get("lead_status") or "").strip()
     normalized["preferred_contact_method"] = str(
-        normalized.get("preferred_contact_method")
-        or normalized.get("preferred_contact")
-        or "Text"
+        normalized.get("preferred_contact_method") or "Text"
     ).strip()
     return normalized
 
 def _normalize_hot_tub_record(record: dict[str, object]) -> dict[str, object]:
-    """Normalize legacy hot-tub cover size fields."""
+    """Normalize hot-tub text and sanitizer fields."""
     normalized = deepcopy(record)
     normalized["tub_nickname"] = str(normalized.get("tub_nickname", "")).strip()
     normalized["primary_sanitizer_type"] = str(
-        normalized.get("primary_sanitizer_type")
-        or normalized.get("sanitizer_type")
-        or ""
+        normalized.get("primary_sanitizer_type") or ""
     ).strip()
     secondary_sanitizers = normalized.get("secondary_sanitizers", [])
     if not isinstance(secondary_sanitizers, list):
@@ -693,28 +644,15 @@ def _normalize_hot_tub_record(record: dict[str, object]) -> dict[str, object]:
     return normalized
 
 def _normalize_property_record(record: dict[str, object]) -> dict[str, object]:
-    """Normalize legacy property access fields in memory."""
+    """Normalize property address, access, and site-note fields."""
     normalized = deepcopy(record)
     normalized["site_nickname"] = str(normalized.get("site_nickname", "")).strip()
-    has_structured_address = "street_address" in normalized
-    if not has_structured_address:
-        normalized["_legacy_property_format"] = True
-    street_address = str(normalized.get("street_address", "")).strip()
-    if not street_address:
-        street_address = str(normalized.get("service_address", "")).strip()
-    normalized["street_address"] = street_address
+    normalized["street_address"] = str(normalized.get("street_address", "")).strip()
     normalized["street_address_2"] = str(normalized.get("street_address_2", "")).strip()
     normalized["city"] = str(normalized.get("city", "")).strip()
     normalized["state"] = str(normalized.get("state", "WA") or "WA").strip() or "WA"
     normalized["zip_code"] = str(normalized.get("zip_code", "")).strip()
-    access_code = str(normalized.get("access_code", "")).strip()
-    if not access_code:
-        gate_code = str(normalized.get("gate_code", "")).strip()
-        lockbox_code = str(normalized.get("lockbox_code", "")).strip()
-        access_code = gate_code or lockbox_code
-    normalized["access_code"] = access_code
-    normalized.pop("gate_code", None)
-    normalized.pop("lockbox_code", None)
+    normalized["access_code"] = str(normalized.get("access_code", "")).strip()
     for field_name in ("pets", "water_access", "power_access"):
         note_name = f"{field_name}_note"
         value = normalized.get(field_name)
@@ -722,10 +660,6 @@ def _normalize_property_record(record: dict[str, object]) -> dict[str, object]:
             normalized[field_name] = value
             if not value:
                 normalized[note_name] = ""
-        elif isinstance(value, str):
-            legacy_note = value.strip()
-            normalized[field_name] = bool(legacy_note)
-            normalized[note_name] = legacy_note
         else:
             normalized[field_name] = False
             normalized[note_name] = ""
