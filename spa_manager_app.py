@@ -446,8 +446,10 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
             f"<td>{html.escape(_customer_display_name(customer))}</td>"
             f"<td>{html.escape(str(customer.get('phone', '')))}</td>"
             f"<td>{html.escape(str(customer.get('lead_status', customer.get('status', ''))))}</td>"
-            f"<td><a class=\"button secondary\" href=\"/customers/{html.escape(str(customer['id']))}\">View</a>"
-            f"<a class=\"button secondary\" href=\"/customers/{html.escape(str(customer['id']))}/edit\">Edit</a>"
+            f"<td><a class=\"button secondary\" href=\"/customers/{html.escape(str(customer['id']))}\" "
+            f"aria-label=\"View customer: {html.escape(_customer_display_name(customer))}\">View</a>"
+            f"<a class=\"button secondary\" href=\"/customers/{html.escape(str(customer['id']))}/edit\" "
+            f"aria-label=\"Edit customer: {html.escape(_customer_display_name(customer))}\">Edit</a>"
             f"<a class=\"button secondary\" href=\"/properties?customer_id={html.escape(str(customer['id']))}\">Properties</a></td>"
             "</tr>"
             for customer in customers
@@ -555,8 +557,8 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
             "<form method=\"post\" action=\"/customers/save\" class=\"form-grid\">"
             f"{_csrf_field(self._session())}"
             f"<input type=\"hidden\" name=\"id\" value=\"{html.escape(str(record.get('id', '')))}\">"
-            f"{_text_field('first_name', 'First Name', str(record.get('first_name', '')), True)}"
-            f"{_text_field('last_name', 'Last Name', str(record.get('last_name', '')), True)}"
+            f"{_text_field('first_name', 'First Name', str(record.get('first_name', '')), True, 'given-name')}"
+            f"{_text_field('last_name', 'Last Name', str(record.get('last_name', '')), True, 'family-name')}"
             f"{_phone_field('phone', 'Phone Number', str(record.get('phone', '')))}"
             f"{_email_field('email', 'Email', str(record.get('email', '')))}"
             f"<label>Preferred Contact Method<select name=\"preferred_contact_method\">"
@@ -657,8 +659,10 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
             f"<td>{html.escape(_property_display_name(prop))}</td>"
             f"<td>{html.escape(str(prop.get('visit_frequency', '')))}</td>"
             f"<td>{html.escape(str(prop.get('parking', '')))}</td>"
-            f"<td><a class=\"button secondary\" href=\"/properties/{html.escape(str(prop['id']))}\">View</a>"
-            f"<a class=\"button secondary\" href=\"/properties/{html.escape(str(prop['id']))}/edit\">Edit</a>"
+            f"<td><a class=\"button secondary\" href=\"/properties/{html.escape(str(prop['id']))}\" "
+            f"aria-label=\"View property: {html.escape(_property_display_name(prop))}\">View</a>"
+            f"<a class=\"button secondary\" href=\"/properties/{html.escape(str(prop['id']))}/edit\" "
+            f"aria-label=\"Edit property: {html.escape(_property_display_name(prop))}\">Edit</a>"
             f"<a class=\"button secondary\" href=\"/hot-tubs?property_id={html.escape(str(prop['id']))}\">Hot tubs</a></td>"
             "</tr>"
             for prop in properties
@@ -788,13 +792,13 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
             "<form method=\"post\" action=\"/properties/save\" class=\"form-grid\">"
             f"{_csrf_field(self._session())}"
             f"<input type=\"hidden\" name=\"id\" value=\"{html.escape(str(record.get('id', '')))}\">"
-            f"<label>Customer<select name=\"customer_id\" required>{options}</select></label>"
+            f"<label>Customer<select name=\"customer_id\" required aria-describedby=\"validation-instructions\">{options}</select></label>"
             f"{_text_field('site_nickname', 'Site Nickname', str(record.get('site_nickname', '')))}"
-            f"{_text_field('street_address', 'Street Address', str(record.get('street_address', record.get('service_address', ''))), True)}"
-            f"{_text_field('street_address_2', 'Street Address 2', str(record.get('street_address_2', '')))}"
-            f"{_text_field('city', 'City', str(record.get('city', '')), True)}"
-            f"<label>State<select name=\"state\" required>{state_options}</select></label>"
-            f"{_text_field('zip_code', 'ZIP', str(record.get('zip_code', '')))}"
+            f"{_text_field('street_address', 'Street Address', str(record.get('street_address', record.get('service_address', ''))), True, 'street-address')}"
+            f"{_text_field('street_address_2', 'Street Address 2', str(record.get('street_address_2', '')), False, 'address-line2')}"
+            f"{_text_field('city', 'City', str(record.get('city', '')), True, 'address-level2')}"
+            f"<label>State<select name=\"state\" required aria-describedby=\"validation-instructions\">{state_options}</select></label>"
+            f"{_text_field('zip_code', 'ZIP', str(record.get('zip_code', '')), False, 'postal-code')}"
             f"{_text_field('access_code', 'Gate / Lockbox Code', str(record.get('access_code', '')))}"
             f"{_checkbox_field('pets', 'Pets', _is_checked(record.get('pets')), 'pets_note', str(record.get('pets_note', '')), 'Pets note')}"
             f"{_text_field('parking', 'Parking', str(record.get('parking', '')))}"
@@ -888,8 +892,10 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
             f"<td>{html.escape(_hot_tub_display_name(tub))}</td>"
             f"<td>{html.escape(str(tub.get('model', '')))}</td>"
             f"<td>{html.escape(properties.get(str(tub.get('property_id')), ''))}</td>"
-            f"<td><a class=\"button secondary\" href=\"/hot-tubs/{html.escape(str(tub['id']))}\">View</a>"
-            f"<a class=\"button secondary\" href=\"/hot-tubs/{html.escape(str(tub['id']))}/edit\">Edit</a>"
+            f"<td><a class=\"button secondary\" href=\"/hot-tubs/{html.escape(str(tub['id']))}\" "
+            f"aria-label=\"View hot tub: {html.escape(_hot_tub_display_name(tub))}\">View</a>"
+            f"<a class=\"button secondary\" href=\"/hot-tubs/{html.escape(str(tub['id']))}/edit\" "
+            f"aria-label=\"Edit hot tub: {html.escape(_hot_tub_display_name(tub))}\">Edit</a>"
             f"<a class=\"button secondary\" href=\"/visits?hot_tub_id={html.escape(str(tub['id']))}\">Visits</a></td>"
             "</tr>"
             for tub in hot_tubs
@@ -1150,8 +1156,10 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
             f"<td>{html.escape(str(visit.get('date', '')))}</td>"
             f"<td>{html.escape(str(visit.get('time', '')))}</td>"
             f"<td>{html.escape(str(visit.get('status', '')))}</td>"
-            f"<td><a class=\"button secondary\" href=\"/visits/{html.escape(str(visit['id']))}\">View</a>"
-            f"<a class=\"button secondary\" href=\"/visits/{html.escape(str(visit['id']))}/edit\">Edit</a></td>"
+            f"<td><a class=\"button secondary\" href=\"/visits/{html.escape(str(visit['id']))}\" "
+            f"aria-label=\"View visit on {html.escape(str(visit.get('date', '')))} at {html.escape(str(visit.get('time', '')))}\">View</a>"
+            f"<a class=\"button secondary\" href=\"/visits/{html.escape(str(visit['id']))}/edit\" "
+            f"aria-label=\"Edit visit on {html.escape(str(visit.get('date', '')))} at {html.escape(str(visit.get('time', '')))}\">Edit</a></td>"
             "</tr>"
             for visit in visits
         )
@@ -1508,7 +1516,8 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
     ) -> None:
         """Send a validated, escaped error page."""
         body = (
-            f"<p role=\"alert\" class=\"notice error\">{html.escape(message)}</p>"
+            f'<p role="alert" aria-describedby="validation-instructions" '
+            f'class="notice error">{html.escape(message)}</p>'
             "<p><a class=\"button secondary\" href=\"/dashboard\">Return to dashboard</a></p>"
         )
         self._send_html(status, self._page("Error", body))
@@ -1613,7 +1622,13 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
         notice_html = self._notice_html()
         return (
             template.replace("{{TITLE}}", html.escape(title))
-            .replace("{{CONTENT}}", notice_html + content)
+            .replace(
+                "{{CONTENT}}",
+                '<p id="validation-instructions" class="sr-only">'
+                "Please correct the indicated field.</p>"
+                + notice_html
+                + content,
+            )
         )
 
     def _notice_html(self) -> str:
@@ -1720,7 +1735,9 @@ def _visit_summary(visits: list[dict[str, object]], empty_message: str) -> str:
         "<li>"
         f"<strong>{html.escape(str(visit.get('time', '')))}</strong> "
         f"{html.escape(str(visit.get('status', '')))} "
-        f"<a href=\"/visits/{html.escape(str(visit['id']))}/edit\">Edit</a>"
+        f"<a href=\"/visits/{html.escape(str(visit['id']))}/edit\" "
+        f"aria-label=\"Edit visit on {html.escape(str(visit.get('date', '')))} at "
+        f"{html.escape(str(visit.get('time', '')))}\">Edit</a>"
         "</li>"
         for visit in visits
     )
@@ -1742,13 +1759,25 @@ def _text_field(
     label: str,
     value: str,
     required: bool = False,
+    autocomplete: str = "",
 ) -> str:
     """Render a text input with label."""
     required_attribute = " required" if required else ""
+    described_by_attribute = (
+        ' aria-describedby="validation-instructions"'
+        if required
+        else ""
+    )
+    autocomplete_attribute = (
+        f' autocomplete="{html.escape(autocomplete)}"'
+        if autocomplete
+        else ""
+    )
     return (
         f"<label>{html.escape(label)}"
         f"<input type=\"text\" name=\"{html.escape(name)}\" "
-        f"value=\"{html.escape(value)}\"{required_attribute}></label>"
+        f"value=\"{html.escape(value)}\"{required_attribute}"
+        f"{autocomplete_attribute}{described_by_attribute}></label>"
     )
 
 
@@ -1762,6 +1791,7 @@ def _phone_field(
         f"<label>{html.escape(label)}"
         f"<input type=\"tel\" name=\"{html.escape(name)}\" "
         f"value=\"{html.escape(value)}\" autocomplete=\"tel\" "
+        'aria-describedby="validation-instructions" '
         "pattern=\"[0-9+(). -]{7,20}\" "
         "title=\"Enter 7 to 15 digits, with optional +, parentheses, spaces, or hyphen separators\"></label>"
     )
@@ -1776,7 +1806,8 @@ def _email_field(
     return (
         f"<label>{html.escape(label)}"
         f"<input type=\"email\" name=\"{html.escape(name)}\" "
-        f"value=\"{html.escape(value)}\" autocomplete=\"email\"></label>"
+        f"value=\"{html.escape(value)}\" autocomplete=\"email\" "
+        'aria-describedby="validation-instructions"></label>'
     )
 
 
@@ -1791,7 +1822,8 @@ def _date_field(
     return (
         f"<label>{html.escape(label)}"
         f"<input type=\"date\" name=\"{html.escape(name)}\" "
-        f"value=\"{html.escape(value)}\"{required_attribute}></label>"
+        f"value=\"{html.escape(value)}\"{required_attribute} "
+        'aria-describedby="validation-instructions"></label>'
     )
 
 
@@ -1806,7 +1838,8 @@ def _time_field(
     return (
         f"<label>{html.escape(label)}"
         f"<input type=\"time\" name=\"{html.escape(name)}\" "
-        f"value=\"{html.escape(value)}\"{required_attribute}></label>"
+        f"value=\"{html.escape(value)}\"{required_attribute} "
+        'aria-describedby="validation-instructions"></label>'
     )
 
 
@@ -1834,7 +1867,8 @@ def _number_field(
         f"<label>{html.escape(label)}"
         f"<input type=\"number\" name=\"{html.escape(name)}\" "
         f"value=\"{html.escape(value)}\" min=\"{html.escape(minimum)}\" "
-        f"{maximum_attribute}{placeholder_attribute} step=\"{html.escape(step)}\"></label>"
+        f"{maximum_attribute}{placeholder_attribute} step=\"{html.escape(step)}\" "
+        'aria-describedby="validation-instructions"></label>'
     )
 
 
@@ -1903,7 +1937,9 @@ def _customer_context_card(
             customer.get("billing_preference", "")
         ).strip() or "Not set"
     return (
-        "<section id=\"hot-tub-customer-context\" class=\"customer-context-card\">"
+        "<section id=\"hot-tub-customer-context\" class=\"customer-context-card\" "
+        "aria-live=\"polite\" aria-atomic=\"true\">"
+        "<p class=\"sr-only\" data-customer-context-status></p>"
         "<div class=\"customer-context-heading\"><h2>Customer Information</h2></div>"
         "<dl>"
         f"<div><dt>Name</dt><dd data-customer-field=\"name\">{html.escape(name)}</dd></div>"
@@ -2071,7 +2107,8 @@ def _text_area(name: str, label: str, value: str) -> str:
     return (
         f"<label>{html.escape(label)}"
         f"<textarea name=\"{html.escape(name)}\" rows=\"5\" "
-        f"maxlength=\"{NOTE_MAX_LENGTH}\">"
+        f"maxlength=\"{NOTE_MAX_LENGTH}\" "
+        'aria-describedby="validation-instructions">'
         f"{html.escape(value)}</textarea></label>"
     )
 

@@ -390,7 +390,7 @@ select,
 textarea {
   box-sizing: border-box;
   width: 100%;
-  border: 1px solid #aab6b0;
+  border: 1px solid #66746f;
   border-radius: 0.35rem;
   background: var(--white);
   color: var(--ink);
@@ -405,7 +405,7 @@ select {
 
 input::placeholder,
 textarea::placeholder {
-  color: #8a9690;
+  color: #65716c;
   opacity: 1;
 }
 
