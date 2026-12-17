@@ -1,0 +1,31 @@
+<div class="list-heading"><h1>{{HEADING}}</h1></div>
+<form method="post" action="/visits/save" class="form-grid visit-form">
+  {{CSRF_FIELD}}
+  <input type="hidden" name="id" value="{{ID}}">
+  <label>Hot tub
+    <select name="hot_tub_id" required>{{HOT_TUB_OPTIONS}}</select>
+  </label>
+  {{DATE_FIELD}}
+  {{TIME_FIELD}}
+  <label>Status
+    <select name="status">{{STATUS_OPTIONS}}</select>
+  </label>
+  <label>Service/SKU
+    <select name="service_sku" required>
+      <option value="">Select a service</option>
+      {{SERVICE_OPTIONS}}
+    </select>
+  </label>
+  {{PH_FIELD}}
+  {{FREE_CHLORINE_FIELD}}
+  {{TOTAL_CHLORINE_FIELD}}
+  {{TOTAL_ALKALINITY_FIELD}}
+  {{WATER_TEMPERATURE_FIELD}}
+  {{CALCIUM_HARDNESS_FIELD}}
+  {{WORK_NOTES_FIELD}}
+  <div class="form-actions">
+    <button type="submit">Save visit</button>
+    <a class="button secondary" href="/visits">Cancel</a>
+    {{DELETE_BUTTON}}
+  </div>
+</form>

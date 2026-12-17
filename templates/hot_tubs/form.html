@@ -1,0 +1,38 @@
+<div class="list-heading"><h1>{{HEADING}}</h1></div>
+{{CUSTOMER_CONTEXT}}
+<form method="post" action="/hot-tubs/save" class="form-grid">
+  {{CSRF_FIELD}}
+  <input type="hidden" name="id" value="{{ID}}">
+  <label>Property
+    <select id="hot-tub-property" name="property_id" required>{{PROPERTY_OPTIONS}}</select>
+  </label>
+  {{TUB_NICKNAME_FIELD}}
+  {{MAKE_FIELD}}
+  {{MODEL_FIELD}}
+  {{SERIAL_NUMBER_FIELD}}
+  {{YEAR_FIELD}}
+  {{GALLONS_FIELD}}
+  <label>Primary Sanitizer Type
+    <select name="primary_sanitizer_type">
+      <option value="">Select a primary sanitizer</option>
+      {{PRIMARY_SANITIZER_OPTIONS}}
+    </select>
+  </label>
+  <fieldset class="secondary-sanitizers">
+    <legend>Secondary Sanitizer Type</legend>
+    {{SECONDARY_SANITIZER_FIELDS}}
+  </fieldset>
+  <fieldset class="cover-dimensions">
+    <legend>Cover Measurements (inches)</legend>
+    {{COVER_WIDTH_FIELD}}
+    {{COVER_HEIGHT_FIELD}}
+    {{COVER_DEPTH_FIELD}}
+  </fieldset>
+  {{WARRANTY_DETAILS_FIELD}}
+  {{NOTES_FIELD}}
+  <div class="form-actions">
+    <button type="submit">Save hot tub</button>
+    <a class="button secondary" href="/hot-tubs">Cancel</a>
+    {{DELETE_BUTTON}}
+  </div>
+</form>

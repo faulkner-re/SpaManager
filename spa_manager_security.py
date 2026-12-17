@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""Security helpers for authentication and sensitive JSON fields."""
+"""
+Security helpers for authentication and sensitive JSON fields.
+"""
 
 from __future__ import annotations
 
@@ -13,27 +15,22 @@ from typing import Optional
 
 from cryptography.fernet import Fernet, InvalidToken
 
-
 PASSWORD_ITERATIONS = 600_000
 SALT_BYTES = 16
 SESSION_BYTES = 32
 ENCRYPTED_VALUE_PREFIX = "encrypted:v1:"
 
-
 @dataclass(frozen=True)
 class SecretManager:
     """Encrypt and decrypt sensitive property fields."""
-
     fernet: Fernet
 
     @classmethod
     def create(cls, key_file: Path, environment_key: Optional[str] = None) -> "SecretManager":
         """Create a secret manager from an environment key or a local key file.
-
         Args:
             key_file: Path used to persist a generated Fernet key.
             environment_key: Optional environment-provided Fernet key.
-
         Returns:
             Initialized secret manager.
         """
@@ -77,10 +74,8 @@ class SecretManager:
 
 def hash_password(password: str) -> str:
     """Hash a password with PBKDF2-SHA256.
-
     Args:
         password: Plain-text password supplied during login or setup.
-
     Returns:
         Encoded password hash safe for JSON storage.
     """
@@ -111,7 +106,6 @@ def verify_password(password: str, encoded_hash: str) -> bool:
     except (ValueError, AttributeError):
         return False
 
-
 @dataclass
 class Session:
     """In-memory authenticated browser session."""
@@ -119,7 +113,6 @@ class Session:
     username: str
     csrf_token: str
     expires_at: float
-
 
 class SessionStore:
     """Store browser sessions in memory with bounded cleanup."""

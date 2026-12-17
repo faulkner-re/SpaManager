@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""JSON file storage for SpaManager records."""
+"""
+JSON file storage for SpaManager records.
+"""
 
 from __future__ import annotations
 
@@ -95,10 +97,8 @@ ENTITY_NAMES = frozenset(
     }
 )
 
-
 class DataValidationError(ValueError):
     """Raised when JSON data is malformed or violates the domain model."""
-
 
 class JsonRepository:
     """Store one human-readable JSON file per record."""
@@ -113,13 +113,10 @@ class JsonRepository:
 
     def list_records(self, entity_name: str) -> list[dict[str, object]]:
         """Load and validate every record in an entity collection.
-
         Args:
             entity_name: One of the supported JSON collection names.
-
         Returns:
             Records sorted by stable display fields.
-
         Raises:
             DataValidationError: If a file is malformed or fails validation.
         """
@@ -637,7 +634,6 @@ def _utc_timestamp() -> str:
     """Return an ISO-8601 UTC timestamp."""
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
-
 def _normalize_customer_record(record: dict[str, object]) -> dict[str, object]:
     """Normalize legacy customer records in memory."""
     normalized = deepcopy(record)
@@ -671,7 +667,6 @@ def _normalize_customer_record(record: dict[str, object]) -> dict[str, object]:
     ).strip()
     return normalized
 
-
 def _normalize_hot_tub_record(record: dict[str, object]) -> dict[str, object]:
     """Normalize legacy hot-tub cover size fields."""
     normalized = deepcopy(record)
@@ -696,7 +691,6 @@ def _normalize_hot_tub_record(record: dict[str, object]) -> dict[str, object]:
     ):
         normalized[dimension_name] = str(normalized.get(dimension_name, "")).strip()
     return normalized
-
 
 def _normalize_property_record(record: dict[str, object]) -> dict[str, object]:
     """Normalize legacy property access fields in memory."""
@@ -737,18 +731,15 @@ def _normalize_property_record(record: dict[str, object]) -> dict[str, object]:
             normalized[note_name] = ""
     return normalized
 
-
 def _is_valid_phone(phone: str) -> bool:
     """Return whether a phone value contains 7 to 15 digits."""
     digits = re.sub(r"\D", "", phone)
     allowed_characters = re.fullmatch(r"[0-9+(). -]+", phone)
     return allowed_characters is not None and 7 <= len(digits) <= 15
 
-
 def _is_valid_email(email: str) -> bool:
     """Return whether an email value passes a basic format check."""
     return re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email) is not None
-
 
 def _is_valid_iso_date(date_value: str) -> bool:
     """Return whether a date value is a valid ISO-8601 date."""
