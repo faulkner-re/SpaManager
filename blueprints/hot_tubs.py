@@ -1,9 +1,10 @@
-"""Hot-tub feature blueprint and route registration."""
+#!/usr/bin/env python3
+"""
+Hot-tub feature blueprint and route registration.
+"""
 
 from __future__ import annotations
-
 from collections.abc import Mapping
-
 
 class HotTubBlueprint:
     """Route hot-tub requests to the shared HTTP handler implementation."""
@@ -43,6 +44,5 @@ class HotTubBlueprint:
         else:
             return False
         return True
-
 
 HOT_TUB_BLUEPRINT = HotTubBlueprint()

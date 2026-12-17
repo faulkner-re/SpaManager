@@ -1,9 +1,10 @@
-"""Customer feature blueprint and route registration."""
+#!/usr/bin/env python3
+"""
+Customer feature blueprint and route registration.
+"""
 
 from __future__ import annotations
-
 from collections.abc import Mapping
-
 
 class CustomerBlueprint:
     """Route customer requests to the shared HTTP handler implementation."""
@@ -44,6 +45,5 @@ class CustomerBlueprint:
         else:
             return False
         return True
-
 
 CUSTOMER_BLUEPRINT = CustomerBlueprint()

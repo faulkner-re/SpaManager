@@ -1,9 +1,10 @@
-"""Visit feature blueprint and route registration."""
+#!/usr/bin/env python3
+"""
+Visit feature blueprint and route registration.
+"""
 
 from __future__ import annotations
-
 from collections.abc import Mapping
-
 
 class VisitBlueprint:
     """Route visit requests to the shared HTTP handler implementation."""
@@ -43,6 +44,5 @@ class VisitBlueprint:
         else:
             return False
         return True
-
 
 VISIT_BLUEPRINT = VisitBlueprint()
