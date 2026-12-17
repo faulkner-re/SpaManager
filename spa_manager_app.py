@@ -7,20 +7,16 @@ from __future__ import annotations
 
 import configparser
 import html
+import json
 import math
 import os
 import re
 import secrets
 from http import HTTPStatus
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlencode, urlparse
+from urllib.parse import urlencode
 
-from blueprints import (
-    CUSTOMER_BLUEPRINT,
-    HOT_TUB_BLUEPRINT,
-    VISIT_BLUEPRINT,
-)
+from flask import Response, make_response, request
 from spa_manager_security import (
     SessionStore,
     hash_password,
@@ -33,7 +29,6 @@ from spa_manager_storage import (
 
 APP_ROOT = Path(__file__).resolve().parent
 TEMPLATES_DIRECTORY = APP_ROOT / "templates"
-STATIC_DIRECTORY = APP_ROOT / "static"
 NOTE_MAX_LENGTH = 512
 TEMPLATE_HTML_KEYS = (
     "BUTTON",
@@ -196,95 +191,16 @@ NAV_ITEMS = (
     ("SETTINGS", "/settings"),
 )
 
-class SpaManagerHandler(BaseHTTPRequestHandler):
-    """Serve the JSON-backed SpaManager UI and mutations."""
+class SpaManagerViews:
+    """Render SpaManager pages and process Flask-backed form submissions."""
 
     application: SpaManagerApplication
-    server_version = "SpaManager/1.0"
+    response: Response | None
 
-    def do_GET(self) -> None:
-        """Handle read-only HTTP routes."""
-        parsed_url = urlparse(self.path)
-        path = parsed_url.path
-        query = parse_qs(parsed_url.query)
-
-        if path == "/static/styles.css":
-            self._serve_stylesheet()
-            return
-        if path == "/static/app.js":
-            self._serve_script()
-            return
-        if path in ("/login", "/setup"):
-            self._serve_login(path)
-            return
-        if path == "/logout":
-            self._logout()
-            return
-
-        username = self._authenticated_username()
-        if username is None:
-            self._redirect("/login")
-            return
-
-        if path in ("/", "/dashboard"):
-            self._serve_dashboard(username)
-        elif path == "/settings":
-            self._serve_settings()
-        elif CUSTOMER_BLUEPRINT.dispatch_get(self, path, query):
-            return
-        elif path == "/properties":
-            self._serve_property_list(query)
-        elif path == "/properties/new":
-            self._serve_property_form(None, query)
-        elif path.startswith("/properties/") and path.endswith("/edit"):
-            record_id = path.split("/")[2]
-            self._serve_property_form(record_id, query)
-        elif path.startswith("/properties/"):
-            record_id = path.split("/")[2]
-            self._serve_property_detail(record_id)
-        elif HOT_TUB_BLUEPRINT.dispatch_get(self, path, query):
-            return
-        elif VISIT_BLUEPRINT.dispatch_get(self, path, query):
-            return
-        elif path == "/health":
-            self._send_json({"status": "ok"})
-        else:
-            self._send_html(HTTPStatus.NOT_FOUND, self._page("Not found", "<p>Page not found.</p>"))
-
-    def do_POST(self) -> None:
-        """Handle authenticated form submissions and login setup."""
-        parsed_url = urlparse(self.path)
-        path = parsed_url.path
-        form = self._parse_post_form()
-
-        if path == "/login":
-            self._login(form)
-            return
-        if path == "/setup":
-            self._setup(form)
-            return
-
-        username = self._authenticated_username()
-        if username is None:
-            self._redirect("/login")
-            return
-        if not self._valid_csrf(form):
-            self._send_error_page("Invalid or expired form. Please try again.")
-            return
-
-        if CUSTOMER_BLUEPRINT.dispatch_post(self, path, form):
-            return
-        elif path in ("/properties/save", "/properties"):
-            self._save_property(form)
-        elif path.startswith("/properties/") and path.endswith("/delete"):
-            record_id = path.split("/")[2]
-            self._delete_record("properties", record_id, "/properties", form, "property")
-        elif HOT_TUB_BLUEPRINT.dispatch_post(self, path, form):
-            return
-        elif VISIT_BLUEPRINT.dispatch_post(self, path, form):
-            return
-        else:
-            self._send_html(HTTPStatus.NOT_FOUND, self._page("Not found", "<p>Action not found.</p>"))
+    def __init__(self, application: SpaManagerApplication) -> None:
+        """Initialize a view service for the current Flask request."""
+        self.application = application
+        self.response = None
 
     def _serve_login(self, path: str) -> None:
         """Serve login or first-admin setup."""
@@ -339,25 +255,32 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
             self._send_error_page("Invalid username or password.")
             return
         token, _ = self.application.session_store.create(username)
-        self.send_response(HTTPStatus.SEE_OTHER)
-        self.send_header(
-            "Set-Cookie",
-            f"spa_manager_session={token}; HttpOnly; SameSite=Lax; Path=/",
+        response = make_response("", HTTPStatus.SEE_OTHER)
+        response.set_cookie(
+            "spa_manager_session",
+            token,
+            httponly=True,
+            samesite="Lax",
+            secure=request.is_secure,
+            path="/",
         )
-        self.send_header("Location", "/dashboard")
-        self.end_headers()
+        response.headers["Location"] = "/dashboard"
+        self.response = response
 
     def _logout(self) -> None:
         """Delete the current browser session."""
         token = self._session_token()
         self.application.session_store.delete(token)
-        self.send_response(HTTPStatus.SEE_OTHER)
-        self.send_header(
-            "Set-Cookie",
-            "spa_manager_session=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0",
+        response = make_response("", HTTPStatus.SEE_OTHER)
+        response.delete_cookie(
+            "spa_manager_session",
+            httponly=True,
+            samesite="Lax",
+            secure=request.is_secure,
+            path="/",
         )
-        self.send_header("Location", "/login")
-        self.end_headers()
+        response.headers["Location"] = "/login"
+        self.response = response
 
     def _serve_dashboard(self, username: str) -> None:
         """Serve the dashboard and upcoming visit summary."""
@@ -1452,12 +1375,7 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
 
     def _session_token(self) -> str:
         """Return the session token from the request cookie."""
-        cookie_header = self.headers.get("Cookie", "")
-        for cookie_part in cookie_header.split(";"):
-            name, separator, value = cookie_part.strip().partition("=")
-            if separator and name == "spa_manager_session":
-                return value
-        return ""
+        return request.cookies.get("spa_manager_session", "")
 
     def _session(self) -> Optional[object]:
         """Return the live session object for CSRF checks."""
@@ -1476,15 +1394,9 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
 
     def _parse_post_form(self) -> dict[str, list[str]]:
         """Parse a bounded URL-encoded form request."""
-        content_length_text = self.headers.get("Content-Length", "0")
-        try:
-            content_length = int(content_length_text)
-        except ValueError:
+        if request.content_length and request.content_length > 1_000_000:
             return {}
-        if content_length > 1_000_000:
-            return {}
-        request_body = self.rfile.read(content_length)
-        return parse_qs(request_body.decode("utf-8"), keep_blank_values=True)
+        return request.form.to_dict(flat=False)
 
     def _send_error_page(
         self,
@@ -1501,64 +1413,23 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
 
     def _send_json(self, payload: dict[str, object]) -> None:
         """Send a JSON response."""
-        import json
-
-        encoded_payload = json.dumps(payload).encode("utf-8")
-        self.send_response(HTTPStatus.OK)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(encoded_payload)))
-        self.send_header("X-Content-Type-Options", "nosniff")
-        self.end_headers()
-        self.wfile.write(encoded_payload)
-
-    def _serve_stylesheet(self) -> None:
-        """Serve the static stylesheet."""
-        stylesheet = STATIC_DIRECTORY / "styles.css"
-        if not stylesheet.exists():
-            self.send_error(HTTPStatus.NOT_FOUND)
-            return
-        encoded_stylesheet = stylesheet.read_bytes()
-        self.send_response(HTTPStatus.OK)
-        self.send_header("Content-Type", "text/css; charset=utf-8")
-        self.send_header("Content-Length", str(len(encoded_stylesheet)))
-        self.send_header("X-Content-Type-Options", "nosniff")
-        self.end_headers()
-        self.wfile.write(encoded_stylesheet)
-
-    def _serve_script(self) -> None:
-        """Serve the lightweight UI script."""
-        script = STATIC_DIRECTORY / "app.js"
-        if not script.exists():
-            self.send_error(HTTPStatus.NOT_FOUND)
-            return
-        encoded_script = script.read_bytes()
-        self.send_response(HTTPStatus.OK)
-        self.send_header("Content-Type", "application/javascript; charset=utf-8")
-        self.send_header("Content-Length", str(len(encoded_script)))
-        self.send_header("X-Content-Type-Options", "nosniff")
-        self.end_headers()
-        self.wfile.write(encoded_script)
-
-    def _send_html(self, status: HTTPStatus, body: str) -> None:
-        """Send an HTML response with basic security headers."""
-        encoded_body = body.encode("utf-8")
-        self.send_response(status)
-        self.send_header("Content-Type", "text/html; charset=utf-8")
-        self.send_header("Content-Length", str(len(encoded_body)))
-        self.send_header("X-Content-Type-Options", "nosniff")
-        self.send_header("Referrer-Policy", "no-referrer")
-        self.send_header(
-            "Content-Security-Policy",
-            "default-src 'self'; style-src 'self'; script-src 'self'; frame-ancestors 'none'",
+        self.response = make_response(
+            json.dumps(payload),
+            HTTPStatus.OK,
         )
-        self.end_headers()
-        self.wfile.write(encoded_body)
+        self.response.headers["Content-Type"] = "application/json"
+
+    def _send_html(self, status: HTTPStatus | int, body: str) -> None:
+        """Send an HTML response with basic security headers."""
+        response = make_response(body, status)
+        response.headers["Content-Type"] = "text/html; charset=utf-8"
+        self.response = response
 
     def _redirect(self, location: str) -> None:
         """Send a safe see-other redirect."""
-        self.send_response(HTTPStatus.SEE_OTHER)
-        self.send_header("Location", location)
-        self.end_headers()
+        response = make_response("", HTTPStatus.SEE_OTHER)
+        response.headers["Location"] = location
+        self.response = response
 
     def _load_template(self, template_name: str) -> str:
         """Load and render a public HTML template."""
@@ -1605,7 +1476,7 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
                 "<link rel=\"stylesheet\" href=\"/static/styles.css\"></head>"
                 "<body><main>{{CONTENT}}</main></body></html>"
             )
-        current_path = urlparse(self.path).path
+        current_path = request.path
         for key, href in NAV_ITEMS:
             template = template.replace(
                 f"{{{{CURRENT_{key}}}}}",
@@ -1625,8 +1496,7 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
 
     def _notice_html(self) -> str:
         """Render a whitelisted success notice from the query string."""
-        query = parse_qs(urlparse(self.path).query)
-        message = NOTICE_MESSAGES.get(_query_first(query, "notice"))
+        message = NOTICE_MESSAGES.get(request.args.get("notice", ""))
         if message is None:
             return ""
         return f"<p role=\"status\" class=\"notice\">{html.escape(message)}</p>"
@@ -2154,10 +2024,15 @@ def _delete_button(base_path: str, record_id: Optional[str]) -> str:
         "class=\"danger\">Delete</button>"
     )
 
-def make_server(application: SpaManagerApplication) -> ThreadingHTTPServer:
-    """Build a configured HTTP server."""
-    SpaManagerHandler.application = application
-    return ThreadingHTTPServer(
-        (application.settings.host, application.settings.port),
-        SpaManagerHandler,
+def make_server(application: SpaManagerApplication) -> object:
+    """Build a Werkzeug server for integration tests and local tooling."""
+    from werkzeug.serving import make_server as make_werkzeug_server
+
+    from flask_app import create_app
+
+    return make_werkzeug_server(
+        application.settings.host,
+        application.settings.port,
+        create_app(application),
+        threaded=True,
     )

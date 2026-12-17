@@ -1,9 +1,9 @@
 SpaManager routes
 =================
 
-The application currently uses Python's built-in BaseHTTPRequestHandler rather
-than Flask. Routes are dispatched from spa_manager_app.py and the feature
-blueprints under blueprints/.
+The application uses a Flask application factory in flask_app.py. The
+JSON-backed domain and rendering helpers remain in spa_manager_app.py, while
+routes are registered explicitly by the Flask factory.
 
 Authentication
 --------------
