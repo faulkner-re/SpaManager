@@ -15,12 +15,15 @@ from pathlib import Path
 from typing import Callable, Optional, ParamSpec, TypeVar
 
 from cryptography.fernet import Fernet, InvalidToken
-from flask import abort, current_app, make_response, request
+from flask import abort, current_app, redirect, request
 
 PASSWORD_ITERATIONS = 600_000
 SALT_BYTES = 16
 SESSION_BYTES = 32
 ENCRYPTED_VALUE_PREFIX = "encrypted:v1:"
+USER = "user"
+# Keep the persisted manager value compatible with existing administrator records.
+MANAGER = "admin"
 
 ViewParameters = ParamSpec("ViewParameters")
 ViewResult = TypeVar("ViewResult")
@@ -166,23 +169,57 @@ class SessionStore:
             self._sessions.pop(token, None)
 
 
+def login_required() -> Callable[
+    [Callable[ViewParameters, ViewResult]],
+    Callable[ViewParameters, ViewResult],
+]:
+    """Create a decorator that requires an authenticated browser session.
+
+    Returns:
+        A decorator that redirects unauthenticated requests to ``/login``.
+    """
+
+    def decorator(
+        view: Callable[ViewParameters, ViewResult],
+    ) -> Callable[ViewParameters, ViewResult]:
+        @wraps(view)
+        def protected_view(
+            *args: ViewParameters.args,
+            **kwargs: ViewParameters.kwargs,
+        ) -> ViewResult:
+            application = current_app.extensions["spa_manager"]
+            token = request.cookies.get("spa_manager_session", "")
+            if application.session_store.get(token) is None:
+                return redirect("/login", code=303)  # type: ignore[return-value]
+            return view(*args, **kwargs)
+
+        return protected_view
+
+    return decorator
+
+
 def protect_route(
     *required_roles: str,
 ) -> Callable[
     [Callable[ViewParameters, ViewResult]],
     Callable[ViewParameters, ViewResult],
 ]:
-    """Protect a Flask route with authentication and optional role checks.
+    """Create a decorator that requires authentication and one of the roles.
 
     Args:
-        required_roles: Optional roles allowed to access the route. A user
-            with any one of the roles is authorized.
+        required_roles: Roles allowed to access the route. A user with any
+            one of the roles is authorized.
 
     Returns:
         A decorator that redirects unauthenticated requests to ``/login`` and
-        returns a 403 response for authenticated users without an allowed role.
+        aborts with 403 for authenticated users without an allowed role.
+
+    Raises:
+        ValueError: If no roles are provided.
     """
     allowed_roles = frozenset(required_roles)
+    if not allowed_roles:
+        raise ValueError("protect_route requires at least one role")
 
     def decorator(
         view: Callable[ViewParameters, ViewResult],
@@ -196,16 +233,11 @@ def protect_route(
             token = request.cookies.get("spa_manager_session", "")
             session = application.session_store.get(token)
             if session is None:
-                response = make_response("", 303)
-                response.headers["Location"] = "/login"
-                return response  # type: ignore[return-value]
-
-            if allowed_roles:
-                user = application.repository.find_user(session.username)
-                role = str(user.get("role", "")) if user else ""
-                if role not in allowed_roles:
-                    return abort(403)
-
+                return redirect("/login", code=303)  # type: ignore[return-value]
+            user = application.repository.find_user(session.username)
+            role = str(user.get("role", "")) if user else ""
+            if role not in allowed_roles:
+                abort(403)
             return view(*args, **kwargs)
 
         return protected_view

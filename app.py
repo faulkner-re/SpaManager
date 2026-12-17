@@ -18,7 +18,13 @@ from spa_manager_views import (
     SpaManagerApplication,
     SpaManagerViews,
 )
-from spa_manager_security import SecretManager, SessionStore, protect_route
+from spa_manager_security import (
+    MANAGER,
+    SecretManager,
+    SessionStore,
+    login_required,
+    protect_route,
+)
 from spa_manager_storage import JsonRepository
 
 STATIC_DIRECTORY = APP_ROOT / "static"
@@ -121,7 +127,7 @@ def create_app(application: SpaManagerApplication | None = None) -> Flask:
     @app.get("/")
     @app.get("/dashboard")
     @app.get("/health")
-    @protect_route()
+    @login_required()
     def application_page() -> Response:
         """Render an authenticated application-level page."""
         views = SpaManagerViews(application)
@@ -132,7 +138,7 @@ def create_app(application: SpaManagerApplication | None = None) -> Flask:
         return _response(views)
 
     @app.get("/settings")
-    @protect_route("admin")
+    @protect_route(MANAGER)
     def settings_page() -> Response:
         """Render the administrator settings page."""
         views = SpaManagerViews(application)
@@ -140,7 +146,7 @@ def create_app(application: SpaManagerApplication | None = None) -> Flask:
         return _response(views)
 
     @app.get("/customers")
-    @protect_route()
+    @login_required()
     def customer_list() -> Response:
         """Render the customer list."""
         views = SpaManagerViews(application)
@@ -148,7 +154,7 @@ def create_app(application: SpaManagerApplication | None = None) -> Flask:
         return _response(views)
 
     @app.get("/customers/new")
-    @protect_route("admin")
+    @protect_route(MANAGER)
     def customer_new() -> Response:
         """Render the new-customer form."""
         views = SpaManagerViews(application)
@@ -156,7 +162,7 @@ def create_app(application: SpaManagerApplication | None = None) -> Flask:
         return _response(views)
 
     @app.get("/customers/<record_id>")
-    @protect_route()
+    @login_required()
     def customer_detail(record_id: str) -> Response:
         """Render a customer detail page."""
         views = SpaManagerViews(application)
@@ -164,7 +170,7 @@ def create_app(application: SpaManagerApplication | None = None) -> Flask:
         return _response(views)
 
     @app.get("/customers/<record_id>/edit")
-    @protect_route("admin")
+    @protect_route(MANAGER)
     def customer_edit(record_id: str) -> Response:
         """Render the customer edit form."""
         views = SpaManagerViews(application)
@@ -173,7 +179,7 @@ def create_app(application: SpaManagerApplication | None = None) -> Flask:
 
     @app.post("/customers")
     @app.post("/customers/save")
-    @protect_route("admin")
+    @protect_route(MANAGER)
     def customer_save() -> Response:
         """Create or update a customer."""
         views = SpaManagerViews(application)
@@ -182,7 +188,7 @@ def create_app(application: SpaManagerApplication | None = None) -> Flask:
         return _response(views)
 
     @app.post("/customers/<record_id>/delete")
-    @protect_route("admin")
+    @protect_route(MANAGER)
     def customer_delete(record_id: str) -> Response:
         """Delete a customer after confirmation."""
         views = SpaManagerViews(application)
@@ -197,7 +203,7 @@ def create_app(application: SpaManagerApplication | None = None) -> Flask:
         return _response(views)
 
     @app.get("/properties")
-    @protect_route()
+    @login_required()
     def property_list() -> Response:
         """Render the property list."""
         views = SpaManagerViews(application)
@@ -205,7 +211,7 @@ def create_app(application: SpaManagerApplication | None = None) -> Flask:
         return _response(views)
 
     @app.get("/properties/new")
-    @protect_route("admin")
+    @protect_route(MANAGER)
     def property_new() -> Response:
         """Render the new-property form."""
         views = SpaManagerViews(application)
@@ -213,7 +219,7 @@ def create_app(application: SpaManagerApplication | None = None) -> Flask:
         return _response(views)
 
     @app.get("/properties/<record_id>")
-    @protect_route()
+    @login_required()
     def property_detail(record_id: str) -> Response:
         """Render a property detail page."""
         views = SpaManagerViews(application)
@@ -221,7 +227,7 @@ def create_app(application: SpaManagerApplication | None = None) -> Flask:
         return _response(views)
 
     @app.get("/properties/<record_id>/edit")
-    @protect_route("admin")
+    @protect_route(MANAGER)
     def property_edit(record_id: str) -> Response:
         """Render the property edit form."""
         views = SpaManagerViews(application)
@@ -230,7 +236,7 @@ def create_app(application: SpaManagerApplication | None = None) -> Flask:
 
     @app.post("/properties")
     @app.post("/properties/save")
-    @protect_route("admin")
+    @protect_route(MANAGER)
     def property_save() -> Response:
         """Create or update a property."""
         views = SpaManagerViews(application)
@@ -239,7 +245,7 @@ def create_app(application: SpaManagerApplication | None = None) -> Flask:
         return _response(views)
 
     @app.post("/properties/<record_id>/delete")
-    @protect_route("admin")
+    @protect_route(MANAGER)
     def property_delete(record_id: str) -> Response:
         """Delete a property after confirmation."""
         views = SpaManagerViews(application)
@@ -254,7 +260,7 @@ def create_app(application: SpaManagerApplication | None = None) -> Flask:
         return _response(views)
 
     @app.get("/hot-tubs")
-    @protect_route()
+    @login_required()
     def hot_tub_list() -> Response:
         """Render the hot-tub list."""
         views = SpaManagerViews(application)
@@ -262,7 +268,7 @@ def create_app(application: SpaManagerApplication | None = None) -> Flask:
         return _response(views)
 
     @app.get("/hot-tubs/new")
-    @protect_route("admin")
+    @protect_route(MANAGER)
     def hot_tub_new() -> Response:
         """Render the new-hot-tub form."""
         views = SpaManagerViews(application)
@@ -270,7 +276,7 @@ def create_app(application: SpaManagerApplication | None = None) -> Flask:
         return _response(views)
 
     @app.get("/hot-tubs/<record_id>")
-    @protect_route()
+    @login_required()
     def hot_tub_detail(record_id: str) -> Response:
         """Render a hot-tub detail page."""
         views = SpaManagerViews(application)
@@ -278,7 +284,7 @@ def create_app(application: SpaManagerApplication | None = None) -> Flask:
         return _response(views)
 
     @app.get("/hot-tubs/<record_id>/edit")
-    @protect_route("admin")
+    @protect_route(MANAGER)
     def hot_tub_edit(record_id: str) -> Response:
         """Render the hot-tub edit form."""
         views = SpaManagerViews(application)
@@ -287,7 +293,7 @@ def create_app(application: SpaManagerApplication | None = None) -> Flask:
 
     @app.post("/hot-tubs")
     @app.post("/hot-tubs/save")
-    @protect_route("admin")
+    @protect_route(MANAGER)
     def hot_tub_save() -> Response:
         """Create or update a hot tub."""
         views = SpaManagerViews(application)
@@ -296,7 +302,7 @@ def create_app(application: SpaManagerApplication | None = None) -> Flask:
         return _response(views)
 
     @app.post("/hot-tubs/<record_id>/delete")
-    @protect_route("admin")
+    @protect_route(MANAGER)
     def hot_tub_delete(record_id: str) -> Response:
         """Delete a hot tub after confirmation."""
         views = SpaManagerViews(application)
@@ -311,7 +317,7 @@ def create_app(application: SpaManagerApplication | None = None) -> Flask:
         return _response(views)
 
     @app.get("/visits")
-    @protect_route()
+    @login_required()
     def visit_list() -> Response:
         """Render the visit list."""
         views = SpaManagerViews(application)
@@ -319,7 +325,7 @@ def create_app(application: SpaManagerApplication | None = None) -> Flask:
         return _response(views)
 
     @app.get("/visits/new")
-    @protect_route()
+    @login_required()
     def visit_new() -> Response:
         """Render the new-visit form."""
         views = SpaManagerViews(application)
@@ -327,7 +333,7 @@ def create_app(application: SpaManagerApplication | None = None) -> Flask:
         return _response(views)
 
     @app.get("/visits/<record_id>")
-    @protect_route()
+    @login_required()
     def visit_detail(record_id: str) -> Response:
         """Render a visit detail page."""
         views = SpaManagerViews(application)
@@ -335,7 +341,7 @@ def create_app(application: SpaManagerApplication | None = None) -> Flask:
         return _response(views)
 
     @app.get("/visits/<record_id>/edit")
-    @protect_route()
+    @login_required()
     def visit_edit(record_id: str) -> Response:
         """Render the visit edit form."""
         views = SpaManagerViews(application)
@@ -344,7 +350,7 @@ def create_app(application: SpaManagerApplication | None = None) -> Flask:
 
     @app.post("/visits")
     @app.post("/visits/save")
-    @protect_route()
+    @login_required()
     def visit_save() -> Response:
         """Create or update a visit."""
         views = SpaManagerViews(application)
@@ -353,7 +359,7 @@ def create_app(application: SpaManagerApplication | None = None) -> Flask:
         return _response(views)
 
     @app.post("/visits/<record_id>/delete")
-    @protect_route("admin")
+    @protect_route(MANAGER)
     def visit_delete(record_id: str) -> Response:
         """Delete a visit after confirmation."""
         views = SpaManagerViews(application)

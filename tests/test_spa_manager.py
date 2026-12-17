@@ -28,10 +28,13 @@ from spa_manager_views import (
     _text_field,
 )
 from spa_manager_security import (
+    MANAGER,
     SecretManager,
     SessionStore,
     hash_password,
+    login_required,
     protect_route,
+    USER,
     verify_password,
 )
 from spa_manager_storage import (
@@ -1504,12 +1507,12 @@ class RouteProtectionTests(unittest.TestCase):
         self.client = self.app.test_client()
 
         @self.app.get("/protected-test")
-        @protect_route()
+        @login_required()
         def protected_test() -> str:
             return "authorized"
 
         @self.app.get("/admin-test")
-        @protect_route("admin")
+        @protect_route(MANAGER)
         def admin_test() -> str:
             return "admin authorized"
 
@@ -1534,6 +1537,10 @@ class RouteProtectionTests(unittest.TestCase):
         self.assertEqual(response.status_code, 303)
         self.assertEqual(response.headers["Location"], "/login")
 
+    def test_role_protection_requires_a_role(self) -> None:
+        with self.assertRaises(ValueError):
+            protect_route()
+
     def test_authenticated_request_is_authorized(self) -> None:
         token, _ = self.session_store.create("admin")
         self.client.set_cookie("spa_manager_session", token)
@@ -1550,7 +1557,7 @@ class RouteProtectionTests(unittest.TestCase):
             {
                 "username": "staff",
                 "password_hash": hash_password("test-password"),
-                "role": "user",
+                "role": USER,
             },
         )
         token, _ = self.session_store.create("staff")
@@ -1584,7 +1591,7 @@ class RouteProtectionTests(unittest.TestCase):
             {
                 "username": "manager",
                 "password_hash": hash_password("test-password"),
-                "role": "admin",
+                "role": MANAGER,
             },
         )
         token, _ = self.session_store.create("manager")
@@ -1602,7 +1609,7 @@ class RouteProtectionTests(unittest.TestCase):
             {
                 "username": "technician",
                 "password_hash": hash_password("test-password"),
-                "role": "user",
+                "role": USER,
             },
         )
         token, _ = self.session_store.create("technician")
