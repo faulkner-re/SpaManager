@@ -16,6 +16,7 @@ from urllib.parse import urlencode
 from flask import Response, make_response, request
 from config import APP_ROOT, ApplicationSettings
 from spa_manager_security import (
+    MANAGER,
     SessionStore,
     hash_password,
     verify_password,
@@ -163,6 +164,7 @@ class SpaManagerViews:
             {
                 "username": username,
                 "password_hash": hash_password(password),
+                "role": MANAGER,
             },
         )
         self._login(form)
