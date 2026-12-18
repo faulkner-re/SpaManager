@@ -3,14 +3,14 @@
 {% from "components/customer_context_card.html" import customer_context_card %}
 {% block title %}Hot tub{% endblock %}
 {% block content %}
-<section class="blueprint-page hot-tubs-blueprint">
-  <div class="list-heading"><h1>{{ heading }}</h1></div>
+<section aria-labelledby="page-title" class="blueprint-page hot-tubs-blueprint">
+  <header class="list-heading"><h1 id="page-title">{{ heading }}</h1></header>
   {{ customer_context_card(customer_context) }}
   <form method="post" action="/hot-tubs/save" class="form-grid">
     {{ csrf_field(csrf_token) }}
     <input type="hidden" name="id" value="{{ record_id }}">
     <label>Property
-      <select id="hot-tub-property" name="property_id" required>
+      <select name="property_id" required data-customer-source>
         {% for option in property_options %}
         <option value="{{ option.id }}"{% if option.selected %} selected{% endif %} data-customer-name="{{ option.customer_name }}" data-customer-phone="{{ option.customer_phone }}" data-customer-email="{{ option.customer_email }}" data-customer-preferred="{{ option.customer_preferred }}" data-customer-lead-status="{{ option.customer_lead_status }}" data-customer-billing="{{ option.customer_billing }}">{{ option.label }}</option>
         {% endfor %}

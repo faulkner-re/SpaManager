@@ -48,6 +48,7 @@ Templates are rendered with Jinja2 autoescaping through `flask.render_template`.
 - Nesting ≤ 4 levels, guard clauses, no recursion, bounded loops, no `shell=True`.
 - Never log or display gate/lockbox codes or secrets; never store payment card data locally.
 - UI is phone-first for the visit workflow: large controls, minimal typing, prefill from the previous visit.
+- `static/app.js` uses `textContent` and DOM lookups only; never `innerHTML` or string-built selectors.
 - Follow `.github/a11y.instructions.md` and `.github/html-css-style-color-guide.instructions.md` for UI changes.
 
 ## Workflow

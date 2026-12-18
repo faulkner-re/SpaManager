@@ -2,11 +2,11 @@
 {% from "components/empty_row.html" import empty_row %}
 {% block title %}Customers{% endblock %}
 {% block content %}
-<section class="blueprint-page customers-blueprint">
-  <div class="list-heading">
-    <h1>Customers</h1>
+<section aria-labelledby="page-title" class="blueprint-page customers-blueprint">
+  <header class="list-heading">
+    <h1 id="page-title">Customers</h1>
     <a class="button" href="/customers/new">Add customer</a>
-  </div>
+  </header>
   <div class="table-wrap">
     <table>
       <caption class="sr-only">Customers</caption>

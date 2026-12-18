@@ -1,90 +1,92 @@
+/**
+ * Progressive enhancements for SpaManager pages.
+ * Uses textContent only; never builds markup from strings.
+ */
+const CUSTOMER_FIELD_SOURCES = [
+  ["name", "customerName"],
+  ["phone", "customerPhone"],
+  ["email", "customerEmail"],
+  ["preferred", "customerPreferred"],
+  ["lead-status", "customerLeadStatus"],
+  ["billing", "customerBilling"],
+];
 
-document.addEventListener("DOMContentLoaded", () => {
-  /**
-   * Update customer context when the selected property changes.
-   */
-  const propertySelect = document.querySelector("#hot-tub-property");
+/**
+ * Show the selected property's customer in the hot-tub form card.
+ */
+function initCustomerContext() {
+  const source = document.querySelector("[data-customer-source]");
+  const card = document.querySelector("#hot-tub-customer-context");
 
-  if (propertySelect) {
-    const updateCustomerContext = () => {
-      const selectedOption = propertySelect.selectedOptions[0];
+  if (!source || !card) return;
 
-      if (!selectedOption) return;
+  const fields = new Map();
+  card.querySelectorAll("[data-customer-field]").forEach((element) => {
+    fields.set(element.dataset.customerField, element);
+  });
+  const status = card.querySelector("[data-customer-context-status]");
 
-      const customerFields = {
-        name: selectedOption.dataset.customerName || "Not set",
-        phone: selectedOption.dataset.customerPhone || "Not set",
-        email: selectedOption.dataset.customerEmail || "Not set",
-        preferred: selectedOption.dataset.customerPreferred || "Not set",
-        "lead-status": selectedOption.dataset.customerLeadStatus || "Not set",
-        billing: selectedOption.dataset.customerBilling || "Not set",
-      };
+  const update = () => {
+    const option = source.selectedOptions[0];
 
-      Object.entries(customerFields).forEach(([fieldName, value]) => {
-        const field = document.querySelector(
-          `[data-customer-field="${fieldName}"]`
-        );
+    if (!option) return;
 
-        if (field) {
-          field.textContent = value;
-        }
-      });
+    CUSTOMER_FIELD_SOURCES.forEach(([fieldName, datasetKey]) => {
+      const element = fields.get(fieldName);
 
-      const contextStatus = document.querySelector(
-        "[data-customer-context-status]"
-      );
-
-      if (contextStatus) {
-        contextStatus.textContent =
-          `Customer context updated to ${customerFields.name}.`;
-      }
-    };
-
-    propertySelect.addEventListener("change", updateCustomerContext);
-  }
-
-  /**
-   * Handle accessible form validation.
-   */
-  document.querySelectorAll("form").forEach((form) => {
-    form.addEventListener(
-      "invalid",
-      (event) => {
-        const control = event.target;
-
-        if (!control || typeof control.setAttribute !== "function") {
-          return;
-        }
-
-        control.setAttribute("aria-invalid", "true");
-
-        if (!control.getAttribute("aria-describedby")) {
-          control.setAttribute(
-            "aria-describedby",
-            "validation-instructions"
-          );
-        }
-      },
-      true
-    );
-
-    form.addEventListener("input", (event) => {
-      const control = event.target;
-
-      if (control && typeof control.removeAttribute === "function") {
-        control.removeAttribute("aria-invalid");
+      if (element) {
+        element.textContent = option.dataset[datasetKey] || "Not set";
       }
     });
-  });
 
-  /**
-   * Toggle additional note fields based on checkbox state.
-   */
+    if (status) {
+      status.textContent =
+        `Customer context updated to ${option.dataset.customerName || "Not set"}.`;
+    }
+  };
+
+  source.addEventListener("change", update);
+}
+
+/**
+ * Flag invalid controls and clear the flag once they are valid again.
+ * Listeners sit on the document, so every form is covered by one pair.
+ */
+function initValidation() {
+  document.addEventListener(
+    "invalid",
+    (event) => {
+      const control = event.target;
+
+      if (!control.form) return;
+
+      control.setAttribute("aria-invalid", "true");
+
+      if (!control.hasAttribute("aria-describedby")) {
+        control.setAttribute("aria-describedby", "validation-instructions");
+      }
+    },
+    true
+  );
+
+  document.addEventListener("input", (event) => {
+    const control = event.target;
+
+    if (!control.form) return;
+
+    if (control.validity.valid) {
+      control.removeAttribute("aria-invalid");
+    }
+  });
+}
+
+/**
+ * Show a short-note field only while its checkbox is checked.
+ */
+function initNoteToggles() {
   document.querySelectorAll("[data-toggle-note]").forEach((checkbox) => {
-    const noteName = checkbox.getAttribute("data-toggle-note");
-    const noteField = document.querySelector(
-      `[data-note="${noteName}"]`
-    );
+    const wrapper = checkbox.closest(".checkbox-field");
+    const noteField = wrapper ? wrapper.querySelector("[data-note]") : null;
 
     if (!noteField) return;
 
@@ -100,4 +102,10 @@ document.addEventListener("DOMContentLoaded", () => {
       }
     });
   });
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+  initCustomerContext();
+  initValidation();
+  initNoteToggles();
 });

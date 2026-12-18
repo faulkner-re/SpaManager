@@ -2,8 +2,8 @@
 {% from "components/forms.html" import csrf_field, text_field, phone_field, email_field, date_field, text_area, select_options, delete_button %}
 {% block title %}Customer{% endblock %}
 {% block content %}
-<section class="blueprint-page customers-blueprint">
-  <div class="list-heading"><h1>{{ heading }}</h1></div>
+<section aria-labelledby="page-title" class="blueprint-page customers-blueprint">
+  <header class="list-heading"><h1 id="page-title">{{ heading }}</h1></header>
   <form method="post" action="/customers/save" class="form-grid">
     {{ csrf_field(csrf_token) }}
     <input type="hidden" name="id" value="{{ record_id }}">

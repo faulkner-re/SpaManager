@@ -17,6 +17,10 @@
   --danger: #a62c2c;
   --danger-strong: #8a1c1c;
   --focus: #005fcc;
+  --radius-sm: 0.35rem;
+  --radius-md: 0.5rem;
+  --radius-lg: 0.75rem;
+  --shadow-card: 0 12px 40px rgb(0 0 0 / 20%);
   --font-body: "Finlandica", sans-serif;
   --font-heading: "Finlandica", sans-serif;
 }
@@ -93,7 +97,7 @@ body {
 .notice {
   margin: 0 0 1rem;
   padding: 0.75rem 1rem;
-  border-radius: 0.5rem;
+  border-radius: var(--radius-md);
   background: var(--surface-notice);
   color: var(--accent-strong);
   font-weight: 600;
@@ -144,9 +148,9 @@ h2 {
 .auth-card {
   width: min(430px, 100%);
   padding: 1.5rem;
-  border-radius: 0.75rem;
+  border-radius: var(--radius-lg);
   background: var(--surface);
-  box-shadow: 0 12px 40px rgb(0 0 0 / 20%);
+  box-shadow: var(--shadow-card);
 }
 
 .card-grid,
@@ -172,7 +176,7 @@ h2 {
 .customer-context-card,
 .detail-section {
   border: 1px solid var(--line);
-  border-radius: 0.5rem;
+  border-radius: var(--radius-md);
   background: var(--surface);
 }
 
@@ -223,7 +227,7 @@ h2 {
 button {
   min-height: 44px;
   border: 0;
-  border-radius: 0.35rem;
+  border-radius: var(--radius-sm);
   padding: 0.7rem 1rem;
   background: var(--accent);
   color: var(--surface);
@@ -264,11 +268,11 @@ button {
   margin: 0;
 }
 
-.customer-context-card dl div,
-.detail-grid div {
+.customer-context-card .field,
+.detail-grid .field {
   min-width: 0;
   padding: 0.65rem;
-  border-radius: 0.35rem;
+  border-radius: var(--radius-sm);
   background: var(--surface-muted);
 }
 
@@ -323,7 +327,7 @@ button {
   margin: 0;
   padding: 0.75rem;
   border: 1px solid var(--line);
-  border-radius: 0.35rem;
+  border-radius: var(--radius-sm);
 }
 
 .secondary-sanitizers legend,
@@ -363,7 +367,7 @@ textarea {
   box-sizing: border-box;
   width: 100%;
   border: 1px solid var(--control-border);
-  border-radius: 0.35rem;
+  border-radius: var(--radius-sm);
   background: var(--surface);
   color: var(--ink);
   font: inherit;
@@ -405,7 +409,7 @@ textarea {
 .table-wrap {
   overflow-x: auto;
   border: 1px solid var(--line);
-  border-radius: 0.5rem;
+  border-radius: var(--radius-md);
   background: var(--surface);
 }
 
@@ -464,5 +468,17 @@ th {
   .form-actions .button,
   .form-actions button {
     width: 100%;
+  }
+}
+
+/* Motion: the stylesheet has no transitions or animations today. This guard
+   keeps any future ones off for users who ask for reduced motion. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition: none;
+    animation: none;
+    scroll-behavior: auto;
   }
 }
