@@ -226,71 +226,32 @@ class SpaManagerViews:
             and str(visit.get("status", "")).lower() != "completed"
         ]
         upcoming_visits.sort(key=lambda visit: (str(visit.get("date")), str(visit.get("time"))))
-
-        price_rows = "".join(
-            f"<li><strong>{html.escape(key)}</strong>: ${html.escape(value)}</li>"
-            for key, value in sorted(self.application.service_prices.items())
+        self._send_template(
+            HTTPStatus.OK,
+            "dashboard.html",
+            username=username,
+            customer_count=len(self.application.repository.list_records("customers")),
+            property_count=len(self.application.repository.list_records("properties")),
+            hot_tub_count=len(self.application.repository.list_records("hot_tubs")),
+            visit_count=len(visits),
+            today_visits=today_visits,
+            upcoming_visits=upcoming_visits[:10],
+            service_prices=sorted(self.application.service_prices.items()),
         )
-        body = (
-            f"<h1>Welcome, {html.escape(username)}</h1>"
-            "<section class=\"card-grid\">"
-            f"{_summary_card('Customers', len(self.application.repository.list_records('customers')), '/customers')}"
-            f"{_summary_card('Properties', len(self.application.repository.list_records('properties')), '/properties')}"
-            f"{_summary_card('Hot tubs', len(self.application.repository.list_records('hot_tubs')), '/hot-tubs')}"
-            f"{_summary_card('Visits', len(visits), '/visits')}"
-            "</section>"
-            "<section class=\"dashboard-columns\">"
-            "<div><h2>Today's appointments</h2>"
-            f"{_visit_summary(today_visits, 'No visits scheduled today.')}</div>"
-            "<div><h2>Upcoming appointments</h2>"
-            f"{_visit_summary(upcoming_visits[:10], 'No upcoming visits.')}</div>"
-            "</section>"
-            "<section><h2>Service prices</h2><ul>"
-            f"{price_rows}</ul></section>"
-        )
-        self._send_html(HTTPStatus.OK, self._page("Dashboard", body))
 
     def _serve_settings(self) -> None:
         """Serve all values from config.ini and sku.ini."""
         parser = configparser.ConfigParser()
         parser.read(APP_ROOT / "config.ini", encoding="utf-8")
-
-        config_sections = ""
-        for section_name in parser.sections():
-            config_rows = "".join(
-                "<tr>"
-                f"<td>{html.escape(key)}</td>"
-                f"<td>{html.escape(str(value))}</td>"
-                "</tr>"
-                for key, value in parser.items(section_name)
-            )
-            config_sections += (
-                f"<section><h2>{html.escape(section_name)}</h2>"
-                "<div class=\"table-wrap\"><table>"
-                f"<caption class=\"sr-only\">{html.escape(section_name)} settings</caption><thead><tr>"
-                "<th scope=\"col\">Setting</th><th scope=\"col\">Value</th></tr></thead>"
-                f"<tbody>{config_rows}</tbody></table></div></section>"
-            )
-
-        sku_rows = "".join(
-            "<tr>"
-            f"<td>{html.escape(key)}</td>"
-            f"<td>{html.escape(str(value))}</td>"
-            "</tr>"
-            for key, value in sorted(self.application.service_prices.items())
-        )
-        body = (
-            "<div class=\"list-heading\"><h1>Settings</h1></div>"
-            "<section><h2>config.ini</h2>"
-            f"{config_sections}</section>"
-            "<section><h2>sku.ini</h2>"
-            "<div class=\"table-wrap\"><table><caption class=\"sr-only\">SKU prices</caption><thead><tr>"
-            "<th scope=\"col\">SKU</th><th scope=\"col\">Value</th></tr></thead>"
-            f"<tbody>{sku_rows}</tbody></table></div></section>"
-        )
-        self._send_html(
+        config_sections = [
+            {"name": section_name, "rows": parser.items(section_name)}
+            for section_name in parser.sections()
+        ]
+        self._send_template(
             HTTPStatus.OK,
-            self._page("Settings", self._blueprint_page("settings", body)),
+            "settings.html",
+            config_sections=config_sections,
+            sku_prices=sorted(self.application.service_prices.items()),
         )
 
     def _serve_customer_list(self) -> None:
