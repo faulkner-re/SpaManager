@@ -802,31 +802,24 @@ class SpaManagerViews:
             key=lambda visit: (str(visit.get("date", "")), str(visit.get("time", ""))),
             reverse=True,
         )
-        rows = "".join(
-            _render_template(
-                "visits/list-row.html",
-                {
-                    "DATE": str(visit.get("date", "")),
-                    "TIME": str(visit.get("time", "")),
-                    "STATUS": str(visit.get("status", "")),
-                    "ID": str(visit["id"]),
-                },
-            )
+        rows = [
+            {
+                "id": str(visit["id"]),
+                "date": str(visit.get("date", "")),
+                "time": str(visit.get("time", "")),
+                "status": str(visit.get("status", "")),
+            }
             for visit in visits
-        )
+        ]
         new_link = "/visits/new"
         if hot_tub_id:
             new_link += f"?{urlencode({'hot_tub_id': hot_tub_id})}"
-        body = self._blueprint_page(
-            "visits",
-            "list.html",
-            {
-                "NEW_LINK": new_link,
-                "ROWS": rows
-                or _render_template("components/empty-row.html", {"COLSPAN": "4", "MESSAGE": "No visits yet."}),
-            },
+        self._send_template(
+            HTTPStatus.OK,
+            "visits/list.html",
+            rows=rows,
+            new_link=new_link,
         )
-        self._send_html(HTTPStatus.OK, self._page("Visits", body))
 
     def _serve_visit_detail(self, record_id: str) -> None:
         """Serve a read-only visit detail page."""
@@ -890,15 +883,6 @@ class SpaManagerViews:
             self._send_error_page("Add a property and hot tub before adding a visit.")
             return
         default_hot_tub = str(record.get("hot_tub_id") or _query_first(query, "hot_tub_id") or "")
-        hot_tub_options = "".join(
-            _option_html(
-                str(tub["id"]),
-                str(tub["id"]) == default_hot_tub,
-                f"{tub.get('make', '')} {tub.get('model', '')}",
-            )
-            for tub in hot_tubs
-        )
-
         if not record_id and default_hot_tub:
             previous_visit = self._previous_visit(default_hot_tub)
             if previous_visit:
@@ -916,48 +900,37 @@ class SpaManagerViews:
                     "calcium_hardness": previous_visit.get("calcium_hardness", ""),
                     "work_notes": "",
                 }
-
-        status_values = ("Scheduled", "In progress", "Completed", "Cancelled")
-        status_options = "".join(
-            _option_html(
-                status,
-                str(record.get("status", "Scheduled")) == status,
-            )
-            for status in status_values
-        )
-        selected_service_sku = str(record.get("service_sku", "")).strip()
-        service_options = "".join(
-            _option_html(
-                sku,
-                sku == selected_service_sku,
-                f"{sku.replace('_', ' ').title()} - ${float(price):,.2f}",
-            )
-            for sku, price in sorted(self.application.service_prices.items())
-            if _is_valid_service_price(price)
-        )
-        body = self._blueprint_page(
-            "visits",
-            "form.html",
-            {
-                "HEADING": "Edit visit" if record_id else "Add visit",
-                "CSRF_FIELD": _csrf_field(self._session()),
-                "ID": str(record.get("id", "")),
-                "HOT_TUB_OPTIONS": hot_tub_options,
-                "DATE_FIELD": _date_field("date", "Date", str(record.get("date", _today_string())), True),
-                "TIME_FIELD": _time_field("time", "Time", str(record.get("time", _now_time_string())), True),
-                "STATUS_OPTIONS": status_options,
-                "SERVICE_OPTIONS": service_options,
-                "PH_FIELD": _number_field("ph_value", "pH Value", str(record.get("ph_value", "")), "0", "14", "0.1", "Typical 7.2-7.6"),
-                "FREE_CHLORINE_FIELD": _number_field("free_chlorine", "Free Chlorine (FC) ppm", str(record.get("free_chlorine", "")), "0", "", "0.1", "Pool 1-3; spa 2-4 ppm"),
-                "TOTAL_CHLORINE_FIELD": _number_field("total_chlorine", "Total Chlorine (TC) ppm", str(record.get("total_chlorine", "")), "0", "", "0.1", "Example 3.0 ppm"),
-                "TOTAL_ALKALINITY_FIELD": _number_field("total_alkalinity", "Total Alkalinity (TA) ppm", str(record.get("total_alkalinity", "")), "0", "", "1", "Typical 80-120 ppm"),
-                "WATER_TEMPERATURE_FIELD": _number_field("water_temperature", "Water Temperature (°F)", str(record.get("water_temperature", "")), "-50", "220", "0.1", "Example 102°F"),
-                "CALCIUM_HARDNESS_FIELD": _number_field("calcium_hardness", "Calcium Hardness (CH) ppm", str(record.get("calcium_hardness", "")), "0", "", "1", "Typical 150-250 ppm"),
-                "WORK_NOTES_FIELD": _text_area("work_notes", "Work notes", str(record.get("work_notes", ""))),
-                "DELETE_BUTTON": _delete_button("/visits", record_id),
+        self._send_template(
+            HTTPStatus.OK,
+            "visits/form.html",
+            heading="Edit visit" if record_id else "Add visit",
+            csrf_token=self._csrf_token(),
+            record_id=str(record.get("id", "")),
+            hot_tub_options=[
+                (str(tub["id"]), f"{tub.get('make', '')} {tub.get('model', '')}")
+                for tub in hot_tubs
+            ],
+            default_hot_tub=default_hot_tub,
+            date=str(record.get("date", _today_string())),
+            time=str(record.get("time", _now_time_string())),
+            visit_status=str(record.get("status", "Scheduled")),
+            status_options=_option_pairs(("Scheduled", "In progress", "Completed", "Cancelled")),
+            selected_service_sku=str(record.get("service_sku", "")).strip(),
+            service_options=[
+                (sku, f"{sku.replace('_', ' ').title()} - ${float(price):,.2f}")
+                for sku, price in sorted(self.application.service_prices.items())
+                if _is_valid_service_price(price)
+            ],
+            values={
+                "ph_value": str(record.get("ph_value", "")),
+                "free_chlorine": str(record.get("free_chlorine", "")),
+                "total_chlorine": str(record.get("total_chlorine", "")),
+                "total_alkalinity": str(record.get("total_alkalinity", "")),
+                "water_temperature": str(record.get("water_temperature", "")),
+                "calcium_hardness": str(record.get("calcium_hardness", "")),
+                "work_notes": str(record.get("work_notes", "")),
             },
         )
-        self._send_html(HTTPStatus.OK, self._page("Visit", body))
 
     def _save_visit(self, form: dict[str, list[str]]) -> None:
         """Create or update a timestamped visit without overwriting history."""

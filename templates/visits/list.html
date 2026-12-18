@@ -1,18 +1,39 @@
-<div class="list-heading">
-  <h1>Visits</h1>
-  <a class="button" href="{{NEW_LINK}}">Add visit</a>
-</div>
-<div class="table-wrap">
-  <table>
-    <caption class="sr-only">Visits</caption>
-    <thead>
-      <tr>
-        <th scope="col">Date</th>
-        <th scope="col">Time</th>
-        <th scope="col">Status</th>
-        <th scope="col">Actions</th>
-      </tr>
-    </thead>
-    <tbody>{{ROWS}}</tbody>
-  </table>
-</div>
+{% extends "layout.html" %}
+{% from "components/empty_row.html" import empty_row %}
+{% block title %}Visits{% endblock %}
+{% block content %}
+<section class="blueprint-page visits-blueprint">
+  <div class="list-heading">
+    <h1>Visits</h1>
+    <a class="button" href="{{ new_link }}">Add visit</a>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <caption class="sr-only">Visits</caption>
+      <thead>
+        <tr>
+          <th scope="col">Date</th>
+          <th scope="col">Time</th>
+          <th scope="col">Status</th>
+          <th scope="col">Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in rows %}
+        <tr>
+          <td>{{ row.date }}</td>
+          <td>{{ row.time }}</td>
+          <td>{{ row.status }}</td>
+          <td>
+            <a class="button secondary" href="/visits/{{ row.id }}" aria-label="View visit on {{ row.date }} at {{ row.time }}">View</a>
+            <a class="button secondary" href="/visits/{{ row.id }}/edit" aria-label="Edit visit on {{ row.date }} at {{ row.time }}">Edit</a>
+          </td>
+        </tr>
+        {% else %}
+        {{ empty_row(4, "No visits yet.") }}
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endblock %}
