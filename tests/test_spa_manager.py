@@ -98,20 +98,6 @@ class JsonRepositoryTests(unittest.TestCase):
         self.assertIn("def create_app(", app_source)
         self.assertIn("@app.get(\"/customers\")", app_source)
 
-    def test_blueprint_template_escapes_scalar_values(self) -> None:
-        rendered = _render_template(
-            "customers/list-row.html",
-            {
-                "NAME": '<script>alert("x")</script>',
-                "PHONE": "555-0100",
-                "STATUS": "Active",
-                "ID": "customer-1",
-            },
-        )
-
-        self.assertIn("&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt;", rendered)
-        self.assertNotIn("<script>", rendered)
-
     def test_customer_context_updates_are_live(self) -> None:
         context_card = _customer_context_card(
             {
@@ -1316,6 +1302,22 @@ class AccessibilityHttpTests(unittest.TestCase):
         )
         connection.close()
         return result
+
+    def test_record_values_are_escaped_by_jinja(self) -> None:
+        self.repository.create_record(
+            "customers",
+            {
+                "first_name": '<script>alert("x")</script>',
+                "last_name": "Customer",
+                "phone": "555-0100",
+                "lead_status": "Active Customer",
+            },
+        )
+
+        _, _, body, _ = self._request("GET", "/customers")
+
+        self.assertIn("&lt;script&gt;alert(", body)
+        self.assertNotIn("<script>alert", body)
 
     def test_pages_have_skip_link_focus_target_and_current_navigation(self) -> None:
         _, _, body, _ = self._request("GET", "/customers")

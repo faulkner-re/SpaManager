@@ -256,30 +256,16 @@ class SpaManagerViews:
 
     def _serve_customer_list(self) -> None:
         """Serve the customer list."""
-        customers = self.application.repository.list_records("customers")
-        rows = "".join(
-            _render_template(
-                "customers/list-row.html",
-                {
-                    "NAME": _customer_display_name(customer),
-                    "PHONE": str(customer.get("phone", "")),
-                    "STATUS": str(
-                        customer.get("lead_status", "")
-                    ),
-                    "ID": str(customer["id"]),
-                },
-            )
-            for customer in customers
-        )
-        body = self._blueprint_page(
-            "customers",
-            "list.html",
+        customers = [
             {
-                "ROWS": rows
-                or _render_template("components/empty-row.html", {"COLSPAN": "4", "MESSAGE": "No customers yet."}),
-            },
-        )
-        self._send_html(HTTPStatus.OK, self._page("Customers", body))
+                "id": str(customer["id"]),
+                "name": _customer_display_name(customer),
+                "phone": str(customer.get("phone", "")),
+                "status": str(customer.get("lead_status", "")),
+            }
+            for customer in self.application.repository.list_records("customers")
+        ]
+        self._send_template(HTTPStatus.OK, "customers/list.html", customers=customers)
 
     def _serve_customer_detail(self, record_id: str) -> None:
         """Serve a read-only customer detail page."""
@@ -318,49 +304,29 @@ class SpaManagerViews:
             self._send_error_page("Customer not found.", HTTPStatus.NOT_FOUND)
             return
         record = record or {}
-        referral_source = str(record.get("referral_source", ""))
-        referral_options = "".join(
-            _option_html(option, referral_source == option)
-            for option in REFERRAL_SOURCES
-        )
-        lead_status = str(record.get("lead_status", ""))
-        lead_status_options = "".join(
-            _option_html(option, lead_status == option)
-            for option in LEAD_STATUSES
-        )
-        billing_preference = str(record.get("billing_preference", ""))
-        billing_options = "".join(
-            _option_html(option, billing_preference == option)
-            for option in BILLING_PREFERENCES
-        )
-        preferred_contact_method = str(
-            record.get("preferred_contact_method", "Text") or "Text"
-        )
-        preferred_contact_options = "".join(
-            _option_html(option, preferred_contact_method == option)
-            for option in PREFERRED_CONTACT_METHODS
-        )
-        body = self._blueprint_page(
-            "customers",
-            "form.html",
-            {
-                "HEADING": "Edit customer" if record_id else "Add customer",
-                "CSRF_FIELD": _csrf_field(self._session()),
-                "ID": str(record.get("id", "")),
-                "FIRST_NAME_FIELD": _text_field("first_name", "First Name", str(record.get("first_name", "")), True, "given-name"),
-                "LAST_NAME_FIELD": _text_field("last_name", "Last Name", str(record.get("last_name", "")), True, "family-name"),
-                "PHONE_FIELD": _phone_field("phone", "Phone Number", str(record.get("phone", ""))),
-                "EMAIL_FIELD": _email_field("email", "Email", str(record.get("email", ""))),
-                "PREFERRED_CONTACT_OPTIONS": preferred_contact_options,
-                "LEAD_STATUS_OPTIONS": lead_status_options,
-                "REFERRAL_OPTIONS": referral_options,
-                "BILLING_OPTIONS": billing_options,
-                "START_DATE_FIELD": _date_field("start_date", "Start Date", str(record.get("start_date", ""))),
-                "NOTES_FIELD": _text_area("notes", "Notes", str(record.get("notes", ""))),
-                "DELETE_BUTTON": _delete_button("/customers", record_id),
+        self._send_template(
+            HTTPStatus.OK,
+            "customers/form.html",
+            heading="Edit customer" if record_id else "Add customer",
+            csrf_token=self._csrf_token(),
+            record_id=str(record.get("id", "")),
+            values={
+                "first_name": str(record.get("first_name", "")),
+                "last_name": str(record.get("last_name", "")),
+                "phone": str(record.get("phone", "")),
+                "email": str(record.get("email", "")),
+                "start_date": str(record.get("start_date", "")),
+                "notes": str(record.get("notes", "")),
             },
+            preferred_contact_method=str(record.get("preferred_contact_method", "Text") or "Text"),
+            preferred_contact_options=_option_pairs(PREFERRED_CONTACT_METHODS),
+            lead_status=str(record.get("lead_status", "")),
+            lead_status_options=_option_pairs(LEAD_STATUSES),
+            referral_source=str(record.get("referral_source", "")),
+            referral_options=_option_pairs(REFERRAL_SOURCES),
+            billing_preference=str(record.get("billing_preference", "")),
+            billing_options=_option_pairs(BILLING_PREFERENCES),
         )
-        self._send_html(HTTPStatus.OK, self._page("Customer", body))
 
     def _save_customer(self, form: dict[str, list[str]]) -> None:
         """Create or update a customer record."""
@@ -1326,6 +1292,10 @@ class SpaManagerViews:
 def _notice_message() -> Optional[str]:
     """Return the whitelisted success notice named by the query string, if any."""
     return NOTICE_MESSAGES.get(request.args.get("notice", ""))
+
+def _option_pairs(values: tuple[str, ...]) -> list[tuple[str, str]]:
+    """Return (value, label) pairs where the label is the value itself."""
+    return [(value, value) for value in values]
 
 def _with_notice(location: str, notice: str) -> str:
     """Append a whitelisted notice key to a redirect location."""

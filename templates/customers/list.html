@@ -1,18 +1,40 @@
-<div class="list-heading">
-  <h1>Customers</h1>
-  <a class="button" href="/customers/new">Add customer</a>
-</div>
-<div class="table-wrap">
-  <table>
-    <caption class="sr-only">Customers</caption>
-    <thead>
-      <tr>
-        <th scope="col">Name</th>
-        <th scope="col">Phone</th>
-        <th scope="col">Status</th>
-        <th scope="col">Actions</th>
-      </tr>
-    </thead>
-    <tbody>{{ROWS}}</tbody>
-  </table>
-</div>
+{% extends "layout.html" %}
+{% from "components/empty_row.html" import empty_row %}
+{% block title %}Customers{% endblock %}
+{% block content %}
+<section class="blueprint-page customers-blueprint">
+  <div class="list-heading">
+    <h1>Customers</h1>
+    <a class="button" href="/customers/new">Add customer</a>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <caption class="sr-only">Customers</caption>
+      <thead>
+        <tr>
+          <th scope="col">Name</th>
+          <th scope="col">Phone</th>
+          <th scope="col">Status</th>
+          <th scope="col">Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for customer in customers %}
+        <tr>
+          <td>{{ customer.name }}</td>
+          <td>{{ customer.phone }}</td>
+          <td>{{ customer.status }}</td>
+          <td>
+            <a class="button secondary" href="/customers/{{ customer.id }}" aria-label="View customer: {{ customer.name }}">View</a>
+            <a class="button secondary" href="/customers/{{ customer.id }}/edit" aria-label="Edit customer: {{ customer.name }}">Edit</a>
+            <a class="button secondary" href="/properties?customer_id={{ customer.id }}">Properties</a>
+          </td>
+        </tr>
+        {% else %}
+        {{ empty_row(4, "No customers yet.") }}
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endblock %}
