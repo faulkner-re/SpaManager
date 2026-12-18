@@ -25,7 +25,7 @@ from spa_manager_security import (
     login_required,
     protect_route,
 )
-from spa_manager_storage import JsonRepository
+from spa_manager_storage import NOTE_MAX_LENGTH, JsonRepository
 
 STATIC_DIRECTORY = APP_ROOT / "static"
 LOGGER = logging.getLogger(__name__)
@@ -50,6 +50,7 @@ def create_app(application: SpaManagerApplication | None = None) -> Flask:
     )
     app.config["SPA_MANAGER_APPLICATION"] = application
     app.extensions["spa_manager"] = application
+    app.jinja_env.globals["NOTE_MAX_LENGTH"] = NOTE_MAX_LENGTH
 
     @app.after_request
     def add_security_headers(response: Response) -> Response:

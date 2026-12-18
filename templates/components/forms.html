@@ -28,9 +28,9 @@
 <label>{{ label }}<input type="number" name="{{ name }}" value="{{ value }}" min="{{ minimum }}"{% if maximum %} max="{{ maximum }}"{% endif %}{% if placeholder %} placeholder="{{ placeholder }}"{% endif %} step="{{ step }}" aria-describedby="validation-instructions"></label>
 {%- endmacro %}
 
-{# maxlength matches NOTE_MAX_LENGTH in spa_manager_views.py. #}
-{% macro text_area(name, label, value, maxlength=512) -%}
-<label>{{ label }}<textarea name="{{ name }}" rows="5" maxlength="{{ maxlength }}" aria-describedby="validation-instructions">{{ value }}</textarea></label>
+{# NOTE_MAX_LENGTH is a Jinja global set in app.py from spa_manager_storage. #}
+{% macro text_area(name, label, value) -%}
+<label>{{ label }}<textarea name="{{ name }}" rows="5" maxlength="{{ NOTE_MAX_LENGTH }}" aria-describedby="validation-instructions">{{ value }}</textarea></label>
 {%- endmacro %}
 
 {% macro simple_checkbox(name, label, checked) -%}

@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 import configparser
-import html
 import json
 import math
 import re
@@ -27,19 +26,6 @@ from spa_manager_storage import (
 )
 
 APP_ROOT = Path(__file__).resolve().parent
-TEMPLATES_DIRECTORY = APP_ROOT / "templates"
-NOTE_MAX_LENGTH = 512
-TEMPLATE_HTML_KEYS = (
-    "BUTTON",
-    "CONTEXT",
-    "DETAIL",
-    "FIELD",
-    "FIELDS",
-    "HTML",
-    "LINKS",
-    "OPTIONS",
-    "ROWS",
-)
 REFERRAL_SOURCES = (
     "Cold Call",
     "Paper Ad",
@@ -108,14 +94,6 @@ NOTICE_MESSAGES = {
     "saved": "Record saved.",
     "deleted": "Record deleted.",
 }
-NAV_ITEMS = (
-    ("DASHBOARD", "/dashboard"),
-    ("CUSTOMERS", "/customers"),
-    ("PROPERTIES", "/properties"),
-    ("HOT_TUBS", "/hot-tubs"),
-    ("VISITS", "/visits"),
-    ("SETTINGS", "/settings"),
-)
 
 class SpaManagerViews:
     """Render SpaManager pages and process Flask-backed form submissions."""
@@ -1113,11 +1091,6 @@ class SpaManagerViews:
         )
         self.response.headers["Content-Type"] = "application/json"
 
-    def _send_html(self, status: HTTPStatus | int, body: str) -> None:
-        """Send an HTML response with basic security headers."""
-        response = make_response(body, status)
-        response.headers["Content-Type"] = "text/html; charset=utf-8"
-        self.response = response
 
     def _send_template(
         self,
@@ -1133,7 +1106,9 @@ class SpaManagerViews:
             **context: Plain data passed to the template. Jinja escapes it.
         """
         context.setdefault("notice", _notice_message())
-        self._send_html(status, render_template(template_name, **context))
+        response = make_response(render_template(template_name, **context), status)
+        response.headers["Content-Type"] = "text/html; charset=utf-8"
+        self.response = response
 
     def _csrf_token(self) -> str:
         """Return the CSRF token for the live session, or an empty string."""
@@ -1148,67 +1123,9 @@ class SpaManagerViews:
         response.headers["Location"] = location
         self.response = response
 
-    def _load_template(self, template_name: str) -> str:
-        """Load and render a public HTML template."""
-        template_path = TEMPLATES_DIRECTORY / template_name
-        if not template_path.exists():
-            return self._page("Error", "<p>Template not found.</p>")
-        return template_path.read_text(encoding="utf-8")
 
-    def _blueprint_page(
-        self,
-        template_directory: str,
-        template_name: str,
-        replacements: dict[str, str] | None = None,
-    ) -> str:
-        """Render a feature template through its blueprint-owned wrapper."""
-        content = (
-            template_name
-            if replacements is None
-            else _render_template(
-                f"{template_directory}/{template_name}",
-                replacements,
-            )
-        )
-        template_path = (
-            TEMPLATES_DIRECTORY
-            / template_directory
-            / "page.html"
-        )
-        if not template_path.exists():
-            if replacements is None:
-                return content
-            raise FileNotFoundError(f"Template not found: {template_path}")
-        template = template_path.read_text(encoding="utf-8")
-        return template.replace("{{CONTENT}}", content)
 
-    def _page(self, title: str, content: str) -> str:
-        """Render the authenticated application shell."""
-        template = (TEMPLATES_DIRECTORY / "base.html").read_text(encoding="utf-8")
-        current_path = request.path
-        for key, href in NAV_ITEMS:
-            template = template.replace(
-                f"{{{{CURRENT_{key}}}}}",
-                _current_nav_attribute(current_path, href),
-            )
-        notice_html = self._notice_html()
-        return (
-            template.replace("{{TITLE}}", html.escape(title))
-            .replace(
-                "{{CONTENT}}",
-                '<p id="validation-instructions" class="sr-only">'
-                "Please correct the indicated field.</p>"
-                + notice_html
-                + content,
-            )
-        )
 
-    def _notice_html(self) -> str:
-        """Render a whitelisted success notice from the query string."""
-        message = NOTICE_MESSAGES.get(request.args.get("notice", ""))
-        if message is None:
-            return ""
-        return f"<p role=\"status\" class=\"notice\">{html.escape(message)}</p>"
 
 def _notice_message() -> Optional[str]:
     """Return the whitelisted success notice named by the query string, if any."""
@@ -1223,36 +1140,7 @@ def _with_notice(location: str, notice: str) -> str:
     separator = "&" if "?" in location else "?"
     return f"{location}{separator}{urlencode({'notice': notice})}"
 
-def _render_template(
-    template_name: str,
-    replacements: dict[str, str],
-) -> str:
-    """Render a trusted internal template with escaped scalar values.
 
-    Replacement keys ending in an item from TEMPLATE_HTML_KEYS are treated as
-    pre-rendered internal markup. All other values are HTML-escaped.
-    """
-    template_path = TEMPLATES_DIRECTORY / template_name
-    if not template_path.exists():
-        raise FileNotFoundError(f"Template not found: {template_path}")
-    rendered = template_path.read_text(encoding="utf-8")
-    for key, value in replacements.items():
-        replacement = (
-            value
-            if key.endswith(TEMPLATE_HTML_KEYS)
-            else html.escape(value)
-        )
-        rendered = rendered.replace(f"{{{{{key}}}}}", replacement)
-    unresolved = re.findall(r"\{\{[A-Z][A-Z0-9_]*\}\}", rendered)
-    if unresolved:
-        raise ValueError(f"Unresolved template values in {template_name}: {unresolved}")
-    return rendered
-
-def _current_nav_attribute(current_path: str, href: str) -> str:
-    """Return aria-current for the navigation link matching the request path."""
-    if current_path == href or current_path.startswith(f"{href}/"):
-        return " aria-current=\"page\""
-    return ""
 
 def _first(form: dict[str, list[str]], name: str) -> str:
     """Return the first form value or an empty string."""
@@ -1286,161 +1174,16 @@ def _utc_timestamp() -> str:
 
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
-def _option_html(value: str, selected: bool, label: str | None = None) -> str:
-    """Render an escaped select option."""
-    return _render_template(
-        "components/option.html",
-        {
-            "VALUE": value,
-            "LABEL": label if label is not None else value,
-            "SELECTED_HTML": " selected" if selected else "",
-        },
-    )
-
-def _summary_card(title: str, count: int, link: str) -> str:
-    """Render a dashboard summary card."""
-    return (
-        f"<a class=\"summary-card\" href=\"{html.escape(link)}\">"
-        f"<strong>{html.escape(str(count))}</strong><span>{html.escape(title)}</span></a>"
-    )
-
-def _visit_summary(visits: list[dict[str, object]], empty_message: str) -> str:
-    """Render a compact visit summary list."""
-    if not visits:
-        return f"<p>{html.escape(empty_message)}</p>"
-    items = "".join(
-        "<li>"
-        f"<strong>{html.escape(str(visit.get('time', '')))}</strong> "
-        f"{html.escape(str(visit.get('status', '')))} "
-        f"<a href=\"/visits/{html.escape(str(visit['id']))}/edit\" "
-        f"aria-label=\"Edit visit on {html.escape(str(visit.get('date', '')))} at "
-        f"{html.escape(str(visit.get('time', '')))}\">Edit</a>"
-        "</li>"
-        for visit in visits
-    )
-    return f"<ul class=\"compact-list\">{items}</ul>"
-
-def _csrf_field(session: object) -> str:
-    """Render a hidden CSRF field."""
-    if session is None:
-        return ""
-    return (
-        "<input type=\"hidden\" name=\"csrf_token\" value=\""
-        f"{html.escape(str(getattr(session, 'csrf_token', '')))}\">"
-    )
-
-def _text_field(
-    name: str,
-    label: str,
-    value: str,
-    required: bool = False,
-    autocomplete: str = "",
-) -> str:
-    """Render a text input with label."""
-    required_attribute = " required" if required else ""
-    described_by_attribute = (
-        ' aria-describedby="validation-instructions"'
-        if required
-        else ""
-    )
-    autocomplete_attribute = (
-        f' autocomplete="{html.escape(autocomplete)}"'
-        if autocomplete
-        else ""
-    )
-    return (
-        f"<label>{html.escape(label)}"
-        f"<input type=\"text\" name=\"{html.escape(name)}\" "
-        f"value=\"{html.escape(value)}\"{required_attribute}"
-        f"{autocomplete_attribute}{described_by_attribute}></label>"
-    )
-
-def _phone_field(
-    name: str,
-    label: str,
-    value: str,
-) -> str:
-    """Render a phone input with basic browser validation."""
-    return (
-        f"<label>{html.escape(label)}"
-        f"<input type=\"tel\" name=\"{html.escape(name)}\" "
-        f"value=\"{html.escape(value)}\" autocomplete=\"tel\" "
-        'aria-describedby="validation-instructions" '
-        "pattern=\"[0-9+(). -]{7,20}\" "
-        "title=\"Enter 7 to 15 digits, with optional +, parentheses, spaces, or hyphen separators\"></label>"
-    )
 
 
-def _email_field(
-    name: str,
-    label: str,
-    value: str,
-) -> str:
-    """Render an email input with browser validation."""
-    return (
-        f"<label>{html.escape(label)}"
-        f"<input type=\"email\" name=\"{html.escape(name)}\" "
-        f"value=\"{html.escape(value)}\" autocomplete=\"email\" "
-        'aria-describedby="validation-instructions"></label>'
-    )
 
-def _date_field(
-    name: str,
-    label: str,
-    value: str,
-    required: bool = False,
-) -> str:
-    """Render a native date input."""
-    required_attribute = " required" if required else ""
-    return (
-        f"<label>{html.escape(label)}"
-        f"<input type=\"date\" name=\"{html.escape(name)}\" "
-        f"value=\"{html.escape(value)}\"{required_attribute} "
-        'aria-describedby="validation-instructions"></label>'
-    )
 
-def _time_field(
-    name: str,
-    label: str,
-    value: str,
-    required: bool = False,
-) -> str:
-    """Render a native time input."""
-    required_attribute = " required" if required else ""
-    return (
-        f"<label>{html.escape(label)}"
-        f"<input type=\"time\" name=\"{html.escape(name)}\" "
-        f"value=\"{html.escape(value)}\"{required_attribute} "
-        'aria-describedby="validation-instructions"></label>'
-    )
 
-def _number_field(
-    name: str,
-    label: str,
-    value: str,
-    minimum: str,
-    maximum: str,
-    step: str,
-    placeholder: str = "",
-) -> str:
-    """Render a numeric input with inclusive browser limits."""
-    maximum_attribute = (
-        f" max=\"{html.escape(maximum)}\""
-        if maximum
-        else ""
-    )
-    placeholder_attribute = (
-        f" placeholder=\"{html.escape(placeholder)}\""
-        if placeholder
-        else ""
-    )
-    return (
-        f"<label>{html.escape(label)}"
-        f"<input type=\"number\" name=\"{html.escape(name)}\" "
-        f"value=\"{html.escape(value)}\" min=\"{html.escape(minimum)}\" "
-        f"{maximum_attribute}{placeholder_attribute} step=\"{html.escape(step)}\" "
-        'aria-describedby="validation-instructions"></label>'
-    )
+
+
+
+
+
 
 def _customer_display_name(customer: dict[str, object]) -> str:
     """Return a customer display name."""
@@ -1613,59 +1356,6 @@ def _checkbox_value(form: dict[str, list[str]], name: str) -> bool:
     value = _first(form, name).strip().lower()
     return value in ("true", "1", "yes", "on")
 
-def _text_area(name: str, label: str, value: str) -> str:
-    """Render a labeled text area."""
-    return (
-        f"<label>{html.escape(label)}"
-        f"<textarea name=\"{html.escape(name)}\" rows=\"5\" "
-        f"maxlength=\"{NOTE_MAX_LENGTH}\" "
-        'aria-describedby="validation-instructions">'
-        f"{html.escape(value)}</textarea></label>"
-    )
 
-def _simple_checkbox_field(
-    name: str,
-    label: str,
-    checked: bool,
-) -> str:
-    """Render a standalone checkbox input."""
-    checked_attribute = " checked" if checked else ""
-    return (
-        "<label class=\"checkbox-label\">"
-        f"<input type=\"checkbox\" name=\"{html.escape(name)}\" "
-        f"value=\"{html.escape(label)}\"{checked_attribute}>"
-        f"{html.escape(label)}</label>"
-    )
 
-def _checkbox_field(
-    name: str,
-    label: str,
-    checked: bool,
-    note_name: str,
-    note_value: str,
-    note_label: str,
-) -> str:
-    """Render a checkbox and its short-note field."""
-    checked_attribute = " checked" if checked else ""
-    hidden_attribute = "" if checked else " hidden"
-    return (
-        "<div class=\"checkbox-field\">"
-        f"<label class=\"checkbox-label\"><input type=\"checkbox\" name=\"{html.escape(name)}\""
-        f"{checked_attribute} data-toggle-note=\"{html.escape(note_name)}\">"
-        f"{html.escape(label)}</label>"
-        f"<label class=\"short-note\" data-note=\"{html.escape(note_name)}\"{hidden_attribute}>"
-        f"{html.escape(note_label)}"
-        f"<input type=\"text\" name=\"{html.escape(note_name)}\" "
-        f"value=\"{html.escape(note_value)}\" maxlength=\"120\"></label>"
-        "</div>"
-    )
 
-def _delete_button(base_path: str, record_id: Optional[str]) -> str:
-    """Render a delete form button when editing an existing record."""
-    if not record_id:
-        return ""
-    return (
-        "<button type=\"submit\" formmethod=\"post\" "
-        f"formaction=\"{html.escape(base_path)}/{html.escape(record_id)}/delete\" "
-        "class=\"danger\">Delete</button>"
-    )
