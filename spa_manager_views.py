@@ -140,12 +140,12 @@ class SpaManagerViews:
             self._redirect("/dashboard")
             return
         template_name = "setup.html" if path == "/setup" else "login.html"
-        self._send_html(HTTPStatus.OK, self._load_template(template_name))
+        self._send_template(HTTPStatus.OK, template_name)
 
     def _setup(self, form: dict[str, list[str]]) -> None:
         """Create the first local administrator."""
         if self.application.repository.has_users():
-            self._send_html(HTTPStatus.CONFLICT, self._page("Setup complete", "<p>Setup is already complete.</p>"))
+            self._send_template(HTTPStatus.CONFLICT, "setup_complete.html")
             return
         username = _first(form, "username").strip()
         password = _first(form, "password")
@@ -1257,22 +1257,17 @@ class SpaManagerViews:
         entity_label: str,
     ) -> None:
         """Ask the user to confirm a destructive delete before submitting it."""
-        session = self._session()
-        if session is None:
+        if self._session() is None:
             self._redirect("/login")
             return
-        escaped_id = html.escape(record_id)
-        body = (
-            f"<h1>Delete this {html.escape(entity_label)}?</h1>"
-            f"<p>This permanently removes the {html.escape(entity_label)} record and cannot be undone.</p>"
-            f"<form method=\"post\" action=\"{html.escape(redirect_path)}/{escaped_id}/delete\" class=\"form-grid\">"
-            f"{_csrf_field(session)}"
-            "<input type=\"hidden\" name=\"confirm_delete\" value=\"yes\">"
-            "<button type=\"submit\" class=\"danger\">Confirm delete</button>"
-            "</form>"
-            f"<p><a class=\"button secondary\" href=\"{html.escape(redirect_path)}/{escaped_id}\">Cancel</a></p>"
+        self._send_template(
+            HTTPStatus.OK,
+            "delete_confirm.html",
+            entity_label=entity_label,
+            record_id=record_id,
+            redirect_path=redirect_path,
+            csrf_token=self._csrf_token(),
         )
-        self._send_html(HTTPStatus.OK, self._page("Confirm delete", body))
 
     def _authenticated_username(self) -> Optional[str]:
         """Return the username for a live session."""
@@ -1307,12 +1302,7 @@ class SpaManagerViews:
         status: HTTPStatus = HTTPStatus.BAD_REQUEST,
     ) -> None:
         """Send a validated, escaped error page."""
-        body = (
-            f'<p role="alert" aria-describedby="validation-instructions" '
-            f'class="notice error">{html.escape(message)}</p>'
-            "<p><a class=\"button secondary\" href=\"/dashboard\">Return to dashboard</a></p>"
-        )
-        self._send_html(status, self._page("Error", body))
+        self._send_template(status, "error.html", message=message)
 
     def _send_json(self, payload: dict[str, object]) -> None:
         """Send a JSON response."""
