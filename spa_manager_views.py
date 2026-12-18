@@ -399,29 +399,24 @@ class SpaManagerViews:
                 for prop in properties
                 if str(prop.get("customer_id")) == customer_id
             ]
-        rows = "".join(
-            "<tr>"
-            f"<td>{html.escape(_property_display_name(prop))}</td>"
-            f"<td>{html.escape(str(prop.get('visit_frequency', '')))}</td>"
-            f"<td>{html.escape(str(prop.get('parking', '')))}</td>"
-            f"<td><a class=\"button secondary\" href=\"/properties/{html.escape(str(prop['id']))}\" "
-            f"aria-label=\"View property: {html.escape(_property_display_name(prop))}\">View</a>"
-            f"<a class=\"button secondary\" href=\"/properties/{html.escape(str(prop['id']))}/edit\" "
-            f"aria-label=\"Edit property: {html.escape(_property_display_name(prop))}\">Edit</a>"
-            f"<a class=\"button secondary\" href=\"/hot-tubs?property_id={html.escape(str(prop['id']))}\">Hot tubs</a></td>"
-            "</tr>"
+        rows = [
+            {
+                "id": str(prop["id"]),
+                "name": _property_display_name(prop),
+                "visit_frequency": str(prop.get("visit_frequency", "")),
+                "parking": str(prop.get("parking", "")),
+            }
             for prop in properties
-        )
+        ]
         new_link = "/properties/new"
         if customer_id:
-            new_link += f"?customer_id={html.escape(customer_id)}"
-        body = (
-            "<div class=\"list-heading\"><h1>Properties</h1>"
-            f"<a class=\"button\" href=\"{new_link}\">Add property</a></div>"
-            "<div class=\"table-wrap\"><table><caption class=\"sr-only\">Properties</caption><thead><tr><th scope=\"col\">Service address</th><th scope=\"col\">Visit Frequency</th><th scope=\"col\">Parking</th><th scope=\"col\">Actions</th></tr></thead>"
-            f"<tbody>{rows or '<tr><td colspan=\"4\">No properties yet.</td></tr>'}</tbody></table></div>"
+            new_link += f"?{urlencode({'customer_id': customer_id})}"
+        self._send_template(
+            HTTPStatus.OK,
+            "properties/list.html",
+            rows=rows,
+            new_link=new_link,
         )
-        self._send_html(HTTPStatus.OK, self._page("Properties", body))
 
     def _serve_property_detail(self, record_id: str) -> None:
         """Serve a read-only property detail page."""
@@ -496,57 +491,38 @@ class SpaManagerViews:
         if not customers:
             self._send_error_page("Add a customer before adding a property.")
             return
-        default_customer = str(record.get("customer_id") or _query_first(query, "customer_id") or "")
-        options = "".join(
-            "<option "
-            f"value=\"{html.escape(str(customer['id']))}\""
-            f"{' selected' if str(customer['id']) == default_customer else ''}>"
-            f"{html.escape(_customer_display_name(customer))}</option>"
-            for customer in customers
+        self._send_template(
+            HTTPStatus.OK,
+            "properties/form.html",
+            heading="Edit property" if record_id else "Add property",
+            csrf_token=self._csrf_token(),
+            record_id=str(record.get("id", "")),
+            customers=[
+                {"id": str(customer["id"]), "name": _customer_display_name(customer)}
+                for customer in customers
+            ],
+            default_customer=str(record.get("customer_id") or _query_first(query, "customer_id") or ""),
+            values={
+                "site_nickname": str(record.get("site_nickname", "")),
+                "street_address": str(record.get("street_address", "")),
+                "street_address_2": str(record.get("street_address_2", "")),
+                "city": str(record.get("city", "")),
+                "zip_code": str(record.get("zip_code", "")),
+                "access_code": str(record.get("access_code", "")),
+                "parking": str(record.get("parking", "")),
+                "notes": str(record.get("notes", "")),
+                "pets_note": str(record.get("pets_note", "")),
+                "water_access_note": str(record.get("water_access_note", "")),
+                "power_access_note": str(record.get("power_access_note", "")),
+            },
+            state=str(record.get("state", "WA") or "WA"),
+            state_options=_option_pairs(US_STATES),
+            visit_frequency=str(record.get("visit_frequency", "")),
+            visit_frequency_options=_option_pairs(VISIT_FREQUENCIES),
+            pets=_is_checked(record.get("pets")),
+            water_access=_is_checked(record.get("water_access")),
+            power_access=_is_checked(record.get("power_access")),
         )
-        visit_frequency = str(record.get("visit_frequency", ""))
-        visit_frequency_options = "".join(
-            "<option "
-            f"value=\"{html.escape(option)}\""
-            f"{' selected' if visit_frequency == option else ''}>"
-            f"{html.escape(option)}</option>"
-            for option in VISIT_FREQUENCIES
-        )
-        selected_state = str(record.get("state", "WA") or "WA")
-        state_options = "".join(
-            "<option "
-            f"value=\"{html.escape(state_code)}\""
-            f"{' selected' if selected_state == state_code else ''}>"
-            f"{html.escape(state_code)}</option>"
-            for state_code in US_STATES
-        )
-        body = (
-            "<div class=\"list-heading\"><h1>"
-            f"{'Edit property' if record_id else 'Add property'}</h1></div>"
-            "<form method=\"post\" action=\"/properties/save\" class=\"form-grid\">"
-            f"{_csrf_field(self._session())}"
-            f"<input type=\"hidden\" name=\"id\" value=\"{html.escape(str(record.get('id', '')))}\">"
-            f"<label>Customer<select name=\"customer_id\" required aria-describedby=\"validation-instructions\">{options}</select></label>"
-            f"{_text_field('site_nickname', 'Site Nickname', str(record.get('site_nickname', '')))}"
-            f"{_text_field('street_address', 'Street Address', str(record.get('street_address', '')), True, 'street-address')}"
-            f"{_text_field('street_address_2', 'Street Address 2', str(record.get('street_address_2', '')), False, 'address-line2')}"
-            f"{_text_field('city', 'City', str(record.get('city', '')), True, 'address-level2')}"
-            f"<label>State<select name=\"state\" required aria-describedby=\"validation-instructions\">{state_options}</select></label>"
-            f"{_text_field('zip_code', 'ZIP', str(record.get('zip_code', '')), False, 'postal-code')}"
-            f"{_text_field('access_code', 'Gate / Lockbox Code', str(record.get('access_code', '')))}"
-            f"{_checkbox_field('pets', 'Pets', _is_checked(record.get('pets')), 'pets_note', str(record.get('pets_note', '')), 'Pets note')}"
-            f"{_text_field('parking', 'Parking', str(record.get('parking', '')))}"
-            f"<label>Visit Frequency<select name=\"visit_frequency\">"
-            "<option value=\"\">Select a frequency</option>"
-            f"{visit_frequency_options}</select></label>"
-            f"{_checkbox_field('water_access', 'Water Access', _is_checked(record.get('water_access')), 'water_access_note', str(record.get('water_access_note', '')), 'Water access note')}"
-            f"{_checkbox_field('power_access', 'Power Access', _is_checked(record.get('power_access')), 'power_access_note', str(record.get('power_access_note', '')), 'Power access note')}"
-            f"{_text_area('notes', 'Notes', str(record.get('notes', '')))}"
-            "<div class=\"form-actions\"><button type=\"submit\">Save property</button>"
-            "<a class=\"button secondary\" href=\"/properties\">Cancel</a>"
-            f"{_delete_button('/properties', record_id)}</div></form>"
-        )
-        self._send_html(HTTPStatus.OK, self._page("Property", body))
 
     def _save_property(self, form: dict[str, list[str]]) -> None:
         """Create or update a property record."""
