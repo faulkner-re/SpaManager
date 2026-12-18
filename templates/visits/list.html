@@ -21,10 +21,10 @@
       <tbody>
         {% for row in rows %}
         <tr>
-          <td>{{ row.date }}</td>
-          <td>{{ row.time }}</td>
-          <td>{{ row.status }}</td>
-          <td>
+          <td data-label="Date">{{ row.date }}</td>
+          <td data-label="Time">{{ row.time }}</td>
+          <td data-label="Status">{{ row.status }}</td>
+          <td data-label="Actions">
             <a class="button secondary" href="/visits/{{ row.id }}" aria-label="View visit on {{ row.date }} at {{ row.time }}">View</a>
             <a class="button secondary" href="/visits/{{ row.id }}/edit" aria-label="Edit visit on {{ row.date }} at {{ row.time }}">Edit</a>
           </td>

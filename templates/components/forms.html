@@ -25,7 +25,7 @@
 {%- endmacro %}
 
 {% macro number_field(name, label, value, minimum, maximum, step, placeholder="") -%}
-<label>{{ label }}<input type="number" name="{{ name }}" value="{{ value }}" min="{{ minimum }}"{% if maximum %} max="{{ maximum }}"{% endif %}{% if placeholder %} placeholder="{{ placeholder }}"{% endif %} step="{{ step }}"></label>
+<label>{{ label }}<input type="number" inputmode="decimal" name="{{ name }}" value="{{ value }}" min="{{ minimum }}"{% if maximum %} max="{{ maximum }}"{% endif %}{% if placeholder %} placeholder="{{ placeholder }}"{% endif %} step="{{ step }}"></label>
 {%- endmacro %}
 
 {# NOTE_MAX_LENGTH is a Jinja global set in app.py from spa_manager_storage. #}

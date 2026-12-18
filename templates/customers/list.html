@@ -21,10 +21,10 @@
       <tbody>
         {% for customer in customers %}
         <tr>
-          <td>{{ customer.name }}</td>
-          <td>{{ customer.phone }}</td>
-          <td>{{ customer.status }}</td>
-          <td>
+          <td data-label="Name">{{ customer.name }}</td>
+          <td data-label="Phone">{{ customer.phone }}</td>
+          <td data-label="Status">{{ customer.status }}</td>
+          <td data-label="Actions">
             <a class="button secondary" href="/customers/{{ customer.id }}" aria-label="View customer: {{ customer.name }}">View</a>
             <a class="button secondary" href="/customers/{{ customer.id }}/edit" aria-label="Edit customer: {{ customer.name }}">Edit</a>
             <a class="button secondary" href="/properties?customer_id={{ customer.id }}">Properties</a>

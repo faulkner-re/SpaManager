@@ -8,7 +8,7 @@
     <div class="table-wrap"><table>
       <caption class="sr-only">{{ section.name }} settings</caption>
       <thead><tr><th scope="col">Setting</th><th scope="col">Value</th></tr></thead>
-      <tbody>{% for key, value in section.rows %}<tr><td>{{ key }}</td><td>{{ value }}</td></tr>{% endfor %}</tbody>
+      <tbody>{% for key, value in section.rows %}<tr><td data-label="Setting">{{ key }}</td><td data-label="Value">{{ value }}</td></tr>{% endfor %}</tbody>
     </table></div>
   </section>
   {% endfor %}
@@ -17,7 +17,7 @@
   <div class="table-wrap"><table>
     <caption class="sr-only">SKU prices</caption>
     <thead><tr><th scope="col">SKU</th><th scope="col">Value</th></tr></thead>
-    <tbody>{% for key, value in sku_prices %}<tr><td>{{ key }}</td><td>{{ value }}</td></tr>{% endfor %}</tbody>
+    <tbody>{% for key, value in sku_prices %}<tr><td data-label="SKU">{{ key }}</td><td data-label="Value">{{ value }}</td></tr>{% endfor %}</tbody>
   </table></div>
 </section>
 {% endblock %}

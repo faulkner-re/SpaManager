@@ -59,7 +59,8 @@ def create_app(application: SpaManagerApplication | None = None) -> Flask:
         response.headers.setdefault("Referrer-Policy", "no-referrer")
         response.headers.setdefault(
             "Content-Security-Policy",
-            "default-src 'self'; style-src 'self'; script-src 'self'; "
+            "default-src 'self'; style-src 'self' https://fonts.bunny.net; "
+            "font-src 'self' https://fonts.bunny.net; script-src 'self'; "
             "frame-ancestors 'none'",
         )
         return response

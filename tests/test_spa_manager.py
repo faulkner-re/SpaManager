@@ -922,13 +922,13 @@ class HttpApplicationTests(unittest.TestCase):
             self.assertEqual(settings_response.status, 200)
             self.assertIn("config.ini", settings_body)
             self.assertIn("<h3>server</h3>", settings_body)
-            self.assertIn("<td>host</td>", settings_body)
-            self.assertIn("<td>0.0.0.0</td>", settings_body)
-            self.assertIn("<td>session_minutes</td>", settings_body)
+            self.assertIn(">host</td>", settings_body)
+            self.assertIn(">0.0.0.0</td>", settings_body)
+            self.assertIn(">session_minutes</td>", settings_body)
             self.assertIn("sku.ini", settings_body)
-            self.assertIn("<td>HOURLY_SERVICE</td>", settings_body)
-            self.assertIn("<td>BASIC_SERVICE</td>", settings_body)
-            self.assertIn("<td>120</td>", settings_body)
+            self.assertIn(">HOURLY_SERVICE</td>", settings_body)
+            self.assertIn(">BASIC_SERVICE</td>", settings_body)
+            self.assertIn(">120</td>", settings_body)
 
             connection.close()
             connection = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
@@ -971,7 +971,7 @@ class HttpApplicationTests(unittest.TestCase):
             connection.close()
             self.assertEqual(properties_response.status, 200)
             self.assertIn('<th scope="col">Visit Frequency</th>', properties_body)
-            self.assertIn("<td>Bi-Weekly</td>", properties_body)
+            self.assertIn(">Bi-Weekly</td>", properties_body)
             hot_tub = repository.create_record(
                 "hot_tubs",
                 {
@@ -1164,7 +1164,7 @@ class HttpApplicationTests(unittest.TestCase):
             connection.close()
             self.assertEqual(hot_tubs_response.status, 200)
             self.assertIn('<th scope="col">Visit Frequency</th>', hot_tubs_body)
-            self.assertIn("<td>Bi-Weekly</td>", hot_tubs_body)
+            self.assertIn(">Bi-Weekly</td>", hot_tubs_body)
             self.assertNotIn("<th>Serial</th>", hot_tubs_body)
             visit = repository.create_record(
                 "visits",

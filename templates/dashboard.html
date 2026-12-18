@@ -15,6 +15,6 @@
   <div><h2>Upcoming appointments</h2>{{ visit_summary(upcoming_visits, "No upcoming visits.") }}</div>
 </section>
 <section><h2>Service prices</h2>
-  <dl class="detail-grid">{% for key, value in service_prices %}<div><dt>{{ key }}</dt><dd>${{ value }}</dd></div>{% endfor %}</dl>
+  <dl class="detail-grid">{% for key, value in service_prices %}<div class="field"><dt>{{ key }}</dt><dd>${{ value }}</dd></div>{% endfor %}</dl>
 </section>
 {% endblock %}
