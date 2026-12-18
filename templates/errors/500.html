@@ -1,17 +1,10 @@
-<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Server error - SpaManager</title>
-  <link rel="stylesheet" href="/static/styles.css">
-</head>
-<body>
+{% extends "document.html" %}
+{% block title %}Server error{% endblock %}
+{% block body %}
   <main id="main-content" class="app-main" tabindex="-1">
     <h1>Server error</h1>
     <p class="notice error">SpaManager could not complete that request.</p>
     <p>If you contact support, provide correlation ID <strong>{{ correlation_id }}</strong>.</p>
     <p><a class="button secondary" href="/dashboard">Return to dashboard</a></p>
   </main>
-</body>
-</html>
+{% endblock %}

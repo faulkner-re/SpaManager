@@ -4,12 +4,12 @@
   <p class="sr-only" data-customer-context-status></p>
   <div class="customer-context-heading"><h2>Customer Information</h2></div>
   <dl>
-    <div><dt>Name</dt><dd data-customer-field="name">{{ context.name }}</dd></div>
-    <div><dt>Phone</dt><dd data-customer-field="phone">{{ context.phone }}</dd></div>
-    <div><dt>Email</dt><dd data-customer-field="email">{{ context.email }}</dd></div>
-    <div><dt>Preferred Contact</dt><dd data-customer-field="preferred">{{ context.preferred }}</dd></div>
-    <div><dt>Lead Status</dt><dd data-customer-field="lead-status">{{ context.lead_status }}</dd></div>
-    <div><dt>Billing Preference</dt><dd data-customer-field="billing">{{ context.billing }}</dd></div>
+    <div class="field"><dt>Name</dt><dd data-customer-field="name">{{ context.name }}</dd></div>
+    <div class="field"><dt>Phone</dt><dd data-customer-field="phone">{{ context.phone }}</dd></div>
+    <div class="field"><dt>Email</dt><dd data-customer-field="email">{{ context.email }}</dd></div>
+    <div class="field"><dt>Preferred Contact</dt><dd data-customer-field="preferred">{{ context.preferred }}</dd></div>
+    <div class="field"><dt>Lead Status</dt><dd data-customer-field="lead-status">{{ context.lead_status }}</dd></div>
+    <div class="field"><dt>Billing Preference</dt><dd data-customer-field="billing">{{ context.billing }}</dd></div>
   </dl>
 </section>
 {%- endmacro %}

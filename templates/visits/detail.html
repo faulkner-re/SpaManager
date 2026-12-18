@@ -2,7 +2,7 @@
 {% from "components/detail.html" import detail_page %}
 {% block title %}Visit{% endblock %}
 {% block content %}
-<section class="blueprint-page visits-blueprint">
+<section aria-labelledby="page-title" class="blueprint-page visits-blueprint">
   {{ detail_page("Visit", fields, "/visits/" ~ record_id ~ "/edit", "/visits") }}
   <section class="detail-section">
     <h2>Related Records</h2>

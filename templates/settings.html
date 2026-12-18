@@ -1,10 +1,10 @@
 {% extends "base.html" %}
 {% block title %}Settings{% endblock %}
 {% block content %}
-<div class="list-heading"><h1>Settings</h1></div>
+<header class="list-heading"><h1 id="page-title">Settings</h1></header>
 <section><h2>config.ini</h2>
   {% for section in config_sections %}
-  <section><h2>{{ section.name }}</h2>
+  <section><h3>{{ section.name }}</h3>
     <div class="table-wrap"><table>
       <caption class="sr-only">{{ section.name }} settings</caption>
       <thead><tr><th scope="col">Setting</th><th scope="col">Value</th></tr></thead>

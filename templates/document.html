@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#123534">
+  <title>{% block title %}{% endblock %} - SpaManager</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body{% block body_class %}{% endblock %}>
+  <a class="skip-link" href="#main-content">Skip to main content</a>
+  <p id="validation-instructions" class="sr-only">Please correct the indicated field.</p>
+  {% block body %}{% endblock %}
+  <script src="/static/app.js" defer></script>
+</body>
+</html>

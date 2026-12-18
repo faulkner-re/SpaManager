@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Error{% endblock %}
 {% block content %}
-<p role="alert" aria-describedby="validation-instructions" class="notice error">{{ message }}</p>
+<h1>Error</h1>
+<p role="alert" class="notice error">{{ message }}</p>
 <p><a class="button secondary" href="/dashboard">Return to dashboard</a></p>
 {% endblock %}

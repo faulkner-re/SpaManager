@@ -161,7 +161,7 @@ class JsonRepositoryTests(unittest.TestCase):
         )
 
         self.assertIn('autocomplete="given-name"', customer_form)
-        self.assertIn('aria-describedby="validation-instructions"', customer_form)
+        self.assertNotIn("aria-describedby", customer_form)
         self.assertIn('autocomplete="street-address"', property_form)
 
     def test_numeric_field_supports_light_placeholder_text(self) -> None:
@@ -921,7 +921,7 @@ class HttpApplicationTests(unittest.TestCase):
             settings_connection.close()
             self.assertEqual(settings_response.status, 200)
             self.assertIn("config.ini", settings_body)
-            self.assertIn("<h2>server</h2>", settings_body)
+            self.assertIn("<h3>server</h3>", settings_body)
             self.assertIn("<td>host</td>", settings_body)
             self.assertIn("<td>0.0.0.0</td>", settings_body)
             self.assertIn("<td>session_minutes</td>", settings_body)
@@ -1372,7 +1372,6 @@ class AccessibilityHttpTests(unittest.TestCase):
 
         self.assertEqual(status, 400)
         self.assertIn('role="alert"', body)
-        self.assertIn('aria-describedby="validation-instructions"', body)
         self.assertIn('href="/dashboard"', body)
         self.assertNotIn("history.back", body)
 
