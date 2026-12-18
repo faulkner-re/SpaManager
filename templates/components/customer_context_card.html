@@ -1,0 +1,15 @@
+{# Read-only customer summary shown above the hot-tub form. The field attributes are used by static/app.js. #}
+{% macro customer_context_card(context) -%}
+<section id="hot-tub-customer-context" class="customer-context-card" aria-live="polite" aria-atomic="true">
+  <p class="sr-only" data-customer-context-status></p>
+  <div class="customer-context-heading"><h2>Customer Information</h2></div>
+  <dl>
+    <div><dt>Name</dt><dd data-customer-field="name">{{ context.name }}</dd></div>
+    <div><dt>Phone</dt><dd data-customer-field="phone">{{ context.phone }}</dd></div>
+    <div><dt>Email</dt><dd data-customer-field="email">{{ context.email }}</dd></div>
+    <div><dt>Preferred Contact</dt><dd data-customer-field="preferred">{{ context.preferred }}</dd></div>
+    <div><dt>Lead Status</dt><dd data-customer-field="lead-status">{{ context.lead_status }}</dd></div>
+    <div><dt>Billing Preference</dt><dd data-customer-field="billing">{{ context.billing }}</dd></div>
+  </dl>
+</section>
+{%- endmacro %}

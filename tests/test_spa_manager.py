@@ -11,6 +11,7 @@ from pathlib import Path
 
 from cryptography.fernet import Fernet
 from flask import abort
+from jinja2 import Environment, FileSystemLoader
 from werkzeug.serving import make_server as make_werkzeug_server
 
 from app import create_app
@@ -21,11 +22,8 @@ from config import (
 )
 from spa_manager_views import (
     SpaManagerApplication,
-    _customer_context_card,
-    _number_field,
+    _customer_context,
     _property_customer_name,
-    _render_template,
-    _text_field,
 )
 from spa_manager_security import (
     MANAGER,
@@ -51,6 +49,36 @@ def make_server(application: SpaManagerApplication) -> object:
         create_app(application),
         threaded=True,
     )
+
+
+TEMPLATES_DIRECTORY = Path(__file__).resolve().parents[1] / "templates"
+
+
+def _render_macro(template_name: str, macro_name: str, *arguments: object) -> str:
+    """Render one macro from a template with autoescaping, as the app does."""
+    environment = Environment(
+        loader=FileSystemLoader(str(TEMPLATES_DIRECTORY)),
+        autoescape=True,
+    )
+    placeholders = ", ".join(f"arg{index}" for index in range(len(arguments)))
+    template = environment.from_string(
+        f"{{% from '{template_name}' import {macro_name} %}}"
+        f"{{{{ {macro_name}({placeholders}) }}}}"
+    )
+    return template.render({f"arg{index}": value for index, value in enumerate(arguments)})
+
+
+def _render_customer_card(context: dict[str, str]) -> str:
+    """Render the read-only customer card used on hot-tub forms."""
+    environment = Environment(
+        loader=FileSystemLoader(str(TEMPLATES_DIRECTORY)),
+        autoescape=True,
+    )
+    template = environment.from_string(
+        "{% from 'components/customer_context_card.html' import customer_context_card %}"
+        "{{ customer_context_card(card) }}"
+    )
+    return template.render(card=context)
 
 
 class JsonRepositoryTests(unittest.TestCase):
@@ -98,26 +126,14 @@ class JsonRepositoryTests(unittest.TestCase):
         self.assertIn("def create_app(", app_source)
         self.assertIn("@app.get(\"/customers\")", app_source)
 
-    def test_blueprint_template_escapes_scalar_values(self) -> None:
-        rendered = _render_template(
-            "customers/list-row.html",
-            {
-                "NAME": '<script>alert("x")</script>',
-                "PHONE": "555-0100",
-                "STATUS": "Active",
-                "ID": "customer-1",
-            },
-        )
-
-        self.assertIn("&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt;", rendered)
-        self.assertNotIn("<script>", rendered)
-
     def test_customer_context_updates_are_live(self) -> None:
-        context_card = _customer_context_card(
-            {
-                "first_name": "Alex",
-                "last_name": "Customer",
-            }
+        context_card = _render_customer_card(
+            _customer_context(
+                {
+                    "first_name": "Alex",
+                    "last_name": "Customer",
+                }
+            )
         )
 
         self.assertIn('aria-live="polite"', context_card)
@@ -125,14 +141,18 @@ class JsonRepositoryTests(unittest.TestCase):
         self.assertIn("data-customer-context-status", context_card)
 
     def test_identity_fields_use_autocomplete_tokens(self) -> None:
-        customer_form = _text_field(
+        customer_form = _render_macro(
+            "components/forms.html",
+            "text_field",
             "first_name",
             "First Name",
             "",
             True,
             "given-name",
         )
-        property_form = _text_field(
+        property_form = _render_macro(
+            "components/forms.html",
+            "text_field",
             "street_address",
             "Street Address",
             "",
@@ -145,7 +165,9 @@ class JsonRepositoryTests(unittest.TestCase):
         self.assertIn('autocomplete="street-address"', property_form)
 
     def test_numeric_field_supports_light_placeholder_text(self) -> None:
-        rendered_field = _number_field(
+        rendered_field = _render_macro(
+            "components/forms.html",
+            "number_field",
             "ph_value",
             "pH Value",
             "",
@@ -328,7 +350,7 @@ class JsonRepositoryTests(unittest.TestCase):
             _property_customer_name(self.repository, prop),
             "Alex Customer",
         )
-        context_card = _customer_context_card(customer)
+        context_card = _render_customer_card(_customer_context(customer))
         self.assertIn("Customer Information", context_card)
         self.assertIn("Alex Customer", context_card)
         self.assertIn("(555) 010-1000", context_card)
@@ -1316,6 +1338,22 @@ class AccessibilityHttpTests(unittest.TestCase):
         )
         connection.close()
         return result
+
+    def test_record_values_are_escaped_by_jinja(self) -> None:
+        self.repository.create_record(
+            "customers",
+            {
+                "first_name": '<script>alert("x")</script>',
+                "last_name": "Customer",
+                "phone": "555-0100",
+                "lead_status": "Active Customer",
+            },
+        )
+
+        _, _, body, _ = self._request("GET", "/customers")
+
+        self.assertIn("&lt;script&gt;alert(", body)
+        self.assertNotIn("<script>alert", body)
 
     def test_pages_have_skip_link_focus_target_and_current_navigation(self) -> None:
         _, _, body, _ = self._request("GET", "/customers")

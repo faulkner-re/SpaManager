@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
-python -m pip install -r requirements.txt     # only dependency: cryptography
+python -m pip install -r requirements.txt     # runtime: Flask, gunicorn, cryptography
 python app.py                                 # serves on config.ini host/port (default 0.0.0.0:8080)
 python -m unittest discover tests             # all tests (stdlib unittest, no pytest)
 python -m unittest tests.test_spa_manager.JsonRepositoryTests.<test_name>   # single test
@@ -16,18 +16,19 @@ No linter or formatter is configured. `.github/copilot-instructions.md` is partl
 
 ## Architecture
 
-Standard-library HTTP app (`http.server.ThreadingHTTPServer`) with no web framework, JSON file storage, and server-side HTML templates. Keep it dependency-light: do not add a framework or package without a concrete need.
+Flask app with JSON file storage and Jinja2 templates. Keep dependencies minimal: do not add a framework or package without a concrete need.
 
-- `app.py` — entry point. Wires settings, `SecretManager`, `JsonRepository`, `SessionStore`, and SKU prices into a `SpaManagerApplication`, then serves. Version comes from `release.ini`.
-- `spa_manager_app.py` (~2.2k lines) — config loading, the single `SpaManagerHandler` (all GET/POST logic, form validation, CSRF, auth), and helper functions that build HTML fragments (`_text_field`, `_detail_page`, etc.).
-- `blueprints/` — `customers.py`, `hot_tubs.py`, `visits.py` are thin routers (`dispatch_get`/`dispatch_post`) that match paths and call `_serve_*`/`_save_*` methods on the shared handler. Real logic lives in the handler, not the blueprints. Properties have no blueprint file of their own.
+- `app.py` — Flask application factory `create_app()` and the routes. Wires settings, `SecretManager`, `JsonRepository`, `SessionStore`, and SKU prices into a `SpaManagerApplication`. Applies security headers and error pages. Version comes from `release.ini`.
+- `spa_manager_views.py` — `SpaManagerViews`: one method per page or action (`_serve_*`, `_save_*`). Each method builds plain data (dicts, lists, strings, booleans) and sends it with `_send_template`, which calls `flask.render_template`. Display-name helpers (`_customer_display_name`, `_property_display_address`, etc.) return text and live here too. Validation helpers (`_is_valid_*`) and the previous-visit prefill also live here.
 - `spa_manager_storage.py` — `JsonRepository`: file-backed persistence, per-entity normalization/validation (`_normalize_*_record`, `DataValidationError`), enum-like `frozenset` constants for allowed values.
 - `spa_manager_security.py` — `SecretManager` (Fernet encryption of sensitive fields, e.g. gate/lockbox codes), password hashing, `SessionStore`.
-- `templates/` — HTML per feature (`customers/`, `hot_tubs/`, `visits/`, `components/`), plus `base.html`, `login.html`, `setup.html`, `dashboard.html`. `static/` holds vanilla JS/CSS.
+- `templates/` — all HTML. `base.html` is the application layout (nav, `aria-current`, the notice, the `#validation-instructions` paragraph). Each page extends it and sets `{% block title %}` and `{% block content %}`. Pages live in `customers/`, `properties/`, `hot_tubs/`, `visits/`, plus `dashboard.html`, `settings.html`, `error.html`, `delete_confirm.html`, `setup_complete.html`, and the standalone `login.html` and `setup.html`. `errors/` holds the HTTP error pages.
+- `templates/components/` — shared macros. `forms.html` holds every form control (`text_field`, `phone_field`, `email_field`, `date_field`, `time_field`, `number_field`, `text_area`, `simple_checkbox`, `checkbox_with_note`, `select_options`, `csrf_field`, `delete_button`). Other files hold `detail.html`, `summary_card.html`, `visit_summary.html`, `customer_context_card.html`, and `empty_row.html`.
+- `static/` holds vanilla JS (`app.js`) and `styles.css`.
 
 ### Template rendering
 
-`_render_template` does `{{UPPER_SNAKE}}` string substitution. Values are HTML-escaped **unless** the key ends with a suffix in `TEMPLATE_HTML_KEYS` (pre-rendered trusted markup). Unresolved placeholders raise `ValueError`. Any new placeholder must be supplied or the page fails.
+Templates are rendered with Jinja2 autoescaping through `flask.render_template`. Values from records are escaped with plain `{{ value }}`. Do not use `Markup`, `|safe`, or HTML strings built in Python. Every HTML response goes through `_send_template`. Form controls come from the macros in `templates/components/forms.html`, so the attributes (`required`, `aria-describedby`, `pattern`, `autocomplete`, `data-*`) stay consistent. The note length limit `NOTE_MAX_LENGTH` comes from `spa_manager_storage` and reaches templates as a Jinja global set in `app.py`. Styles belong in `static/styles.css`, not inline `style=` attributes, because the CSP is `style-src 'self'`.
 
 ### Domain model
 
@@ -42,7 +43,7 @@ Standard-library HTTP app (`http.server.ThreadingHTTPServer`) with no web framew
 
 ## Conventions (from `.github/copilot-instructions.md`)
 
-- Python 3, vanilla HTML/CSS/JS, `from __future__ import annotations`, explicit return type hints, Google-style docstrings on public items.
+- Python 3, Flask + Jinja2 templates, vanilla JS/CSS, `from __future__ import annotations`, explicit return type hints, Google-style docstrings on public items.
 - `snake_case` / `SCREAMING_SNAKE_CASE` / `PascalCase`; leading underscore for private names; no single-letter variable names.
 - Nesting ≤ 4 levels, guard clauses, no recursion, bounded loops, no `shell=True`.
 - Never log or display gate/lockbox codes or secrets; never store payment card data locally.

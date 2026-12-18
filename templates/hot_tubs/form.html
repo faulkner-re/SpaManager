@@ -1,38 +1,50 @@
-<div class="list-heading"><h1>{{HEADING}}</h1></div>
-{{CUSTOMER_CONTEXT}}
-<form method="post" action="/hot-tubs/save" class="form-grid">
-  {{CSRF_FIELD}}
-  <input type="hidden" name="id" value="{{ID}}">
-  <label>Property
-    <select id="hot-tub-property" name="property_id" required>{{PROPERTY_OPTIONS}}</select>
-  </label>
-  {{TUB_NICKNAME_FIELD}}
-  {{MAKE_FIELD}}
-  {{MODEL_FIELD}}
-  {{SERIAL_NUMBER_FIELD}}
-  {{YEAR_FIELD}}
-  {{GALLONS_FIELD}}
-  <label>Primary Sanitizer Type
-    <select name="primary_sanitizer_type">
-      <option value="">Select a primary sanitizer</option>
-      {{PRIMARY_SANITIZER_OPTIONS}}
-    </select>
-  </label>
-  <fieldset class="secondary-sanitizers">
-    <legend>Secondary Sanitizer Type</legend>
-    {{SECONDARY_SANITIZER_FIELDS}}
-  </fieldset>
-  <fieldset class="cover-dimensions">
-    <legend>Cover Measurements (inches)</legend>
-    {{COVER_WIDTH_FIELD}}
-    {{COVER_HEIGHT_FIELD}}
-    {{COVER_DEPTH_FIELD}}
-  </fieldset>
-  {{WARRANTY_DETAILS_FIELD}}
-  {{NOTES_FIELD}}
-  <div class="form-actions">
-    <button type="submit">Save hot tub</button>
-    <a class="button secondary" href="/hot-tubs">Cancel</a>
-    {{DELETE_BUTTON}}
-  </div>
-</form>
+{% extends "base.html" %}
+{% from "components/forms.html" import csrf_field, text_field, number_field, text_area, select_options, simple_checkbox, delete_button %}
+{% from "components/customer_context_card.html" import customer_context_card %}
+{% block title %}Hot tub{% endblock %}
+{% block content %}
+<section class="blueprint-page hot-tubs-blueprint">
+  <div class="list-heading"><h1>{{ heading }}</h1></div>
+  {{ customer_context_card(customer_context) }}
+  <form method="post" action="/hot-tubs/save" class="form-grid">
+    {{ csrf_field(csrf_token) }}
+    <input type="hidden" name="id" value="{{ record_id }}">
+    <label>Property
+      <select id="hot-tub-property" name="property_id" required>
+        {% for option in property_options %}
+        <option value="{{ option.id }}"{% if option.selected %} selected{% endif %} data-customer-name="{{ option.customer_name }}" data-customer-phone="{{ option.customer_phone }}" data-customer-email="{{ option.customer_email }}" data-customer-preferred="{{ option.customer_preferred }}" data-customer-lead-status="{{ option.customer_lead_status }}" data-customer-billing="{{ option.customer_billing }}">{{ option.label }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    {{ text_field("tub_nickname", "Tub Nickname", values.tub_nickname) }}
+    {{ text_field("make", "Make", values.make) }}
+    {{ text_field("model", "Model", values.model) }}
+    {{ text_field("serial_number", "Serial number", values.serial_number) }}
+    {{ text_field("year", "Year", values.year) }}
+    {{ text_field("gallons", "Gallons", values.gallons) }}
+    <label>Primary Sanitizer Type
+      <select name="primary_sanitizer_type">
+        <option value="">Select a primary sanitizer</option>
+        {{ select_options(primary_sanitizer_options, primary_sanitizer) }}
+      </select>
+    </label>
+    <fieldset class="secondary-sanitizers">
+      <legend>Secondary Sanitizer Type</legend>
+      {% for label, checked in secondary_sanitizers %}{{ simple_checkbox("secondary_sanitizers", label, checked) }}{% endfor %}
+    </fieldset>
+    <fieldset class="cover-dimensions">
+      <legend>Cover Measurements (inches)</legend>
+      {{ number_field("cover_width_inches", "Width", values.cover_width_inches, "0", "", "0.1") }}
+      {{ number_field("cover_height_inches", "Height", values.cover_height_inches, "0", "", "0.1") }}
+      {{ number_field("cover_depth_inches", "Depth", values.cover_depth_inches, "0", "", "0.1") }}
+    </fieldset>
+    {{ text_field("warranty_details", "Warranty details", values.warranty_details) }}
+    {{ text_area("notes", "Notes", values.notes) }}
+    <div class="form-actions">
+      <button type="submit">Save hot tub</button>
+      <a class="button secondary" href="/hot-tubs">Cancel</a>
+      {{ delete_button("/hot-tubs", record_id) }}
+    </div>
+  </form>
+</section>
+{% endblock %}

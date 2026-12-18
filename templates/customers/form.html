@@ -1,37 +1,44 @@
-<div class="list-heading"><h1>{{HEADING}}</h1></div>
-<form method="post" action="/customers/save" class="form-grid">
-  {{CSRF_FIELD}}
-  <input type="hidden" name="id" value="{{ID}}">
-  {{FIRST_NAME_FIELD}}
-  {{LAST_NAME_FIELD}}
-  {{PHONE_FIELD}}
-  {{EMAIL_FIELD}}
-  <label>Preferred Contact Method
-    <select name="preferred_contact_method">{{PREFERRED_CONTACT_OPTIONS}}</select>
-  </label>
-  <label>Lead Status
-    <select name="lead_status">
-      <option value="">Select a status</option>
-      {{LEAD_STATUS_OPTIONS}}
-    </select>
-  </label>
-  <label>Referral Source
-    <select name="referral_source">
-      <option value="">Select a source</option>
-      {{REFERRAL_OPTIONS}}
-    </select>
-  </label>
-  <label>Billing Preference
-    <select name="billing_preference">
-      <option value="">Select a preference</option>
-      {{BILLING_OPTIONS}}
-    </select>
-  </label>
-  {{START_DATE_FIELD}}
-  {{NOTES_FIELD}}
-  <div class="form-actions">
-    <button type="submit">Save customer</button>
-    <a class="button secondary" href="/customers">Cancel</a>
-    {{DELETE_BUTTON}}
-  </div>
-</form>
+{% extends "base.html" %}
+{% from "components/forms.html" import csrf_field, text_field, phone_field, email_field, date_field, text_area, select_options, delete_button %}
+{% block title %}Customer{% endblock %}
+{% block content %}
+<section class="blueprint-page customers-blueprint">
+  <div class="list-heading"><h1>{{ heading }}</h1></div>
+  <form method="post" action="/customers/save" class="form-grid">
+    {{ csrf_field(csrf_token) }}
+    <input type="hidden" name="id" value="{{ record_id }}">
+    {{ text_field("first_name", "First Name", values.first_name, True, "given-name") }}
+    {{ text_field("last_name", "Last Name", values.last_name, True, "family-name") }}
+    {{ phone_field("phone", "Phone Number", values.phone) }}
+    {{ email_field("email", "Email", values.email) }}
+    <label>Preferred Contact Method
+      <select name="preferred_contact_method">{{ select_options(preferred_contact_options, preferred_contact_method) }}</select>
+    </label>
+    <label>Lead Status
+      <select name="lead_status">
+        <option value="">Select a status</option>
+        {{ select_options(lead_status_options, lead_status) }}
+      </select>
+    </label>
+    <label>Referral Source
+      <select name="referral_source">
+        <option value="">Select a source</option>
+        {{ select_options(referral_options, referral_source) }}
+      </select>
+    </label>
+    <label>Billing Preference
+      <select name="billing_preference">
+        <option value="">Select a preference</option>
+        {{ select_options(billing_options, billing_preference) }}
+      </select>
+    </label>
+    {{ date_field("start_date", "Start Date", values.start_date) }}
+    {{ text_area("notes", "Notes", values.notes) }}
+    <div class="form-actions">
+      <button type="submit">Save customer</button>
+      <a class="button secondary" href="/customers">Cancel</a>
+      {{ delete_button("/customers", record_id) }}
+    </div>
+  </form>
+</section>
+{% endblock %}

@@ -1,0 +1,3 @@
+{% macro visit_summary(visits, empty_message) -%}
+{% if visits %}<ul class="compact-list">{% for visit in visits %}<li><strong>{{ visit.time }}</strong> {{ visit.status }} <a href="/visits/{{ visit.id }}/edit" aria-label="Edit visit on {{ visit.date }} at {{ visit.time }}">Edit</a></li>{% endfor %}</ul>{% else %}<p>{{ empty_message }}</p>{% endif %}
+{%- endmacro %}

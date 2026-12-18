@@ -1,31 +1,38 @@
-<div class="list-heading"><h1>{{HEADING}}</h1></div>
-<form method="post" action="/visits/save" class="form-grid visit-form">
-  {{CSRF_FIELD}}
-  <input type="hidden" name="id" value="{{ID}}">
-  <label>Hot tub
-    <select name="hot_tub_id" required>{{HOT_TUB_OPTIONS}}</select>
-  </label>
-  {{DATE_FIELD}}
-  {{TIME_FIELD}}
-  <label>Status
-    <select name="status">{{STATUS_OPTIONS}}</select>
-  </label>
-  <label>Service/SKU
-    <select name="service_sku" required>
-      <option value="">Select a service</option>
-      {{SERVICE_OPTIONS}}
-    </select>
-  </label>
-  {{PH_FIELD}}
-  {{FREE_CHLORINE_FIELD}}
-  {{TOTAL_CHLORINE_FIELD}}
-  {{TOTAL_ALKALINITY_FIELD}}
-  {{WATER_TEMPERATURE_FIELD}}
-  {{CALCIUM_HARDNESS_FIELD}}
-  {{WORK_NOTES_FIELD}}
-  <div class="form-actions">
-    <button type="submit">Save visit</button>
-    <a class="button secondary" href="/visits">Cancel</a>
-    {{DELETE_BUTTON}}
-  </div>
-</form>
+{% extends "base.html" %}
+{% from "components/forms.html" import csrf_field, date_field, time_field, number_field, text_area, select_options, delete_button %}
+{% block title %}Visit{% endblock %}
+{% block content %}
+<section class="blueprint-page visits-blueprint">
+  <div class="list-heading"><h1>{{ heading }}</h1></div>
+  <form method="post" action="/visits/save" class="form-grid visit-form">
+    {{ csrf_field(csrf_token) }}
+    <input type="hidden" name="id" value="{{ record_id }}">
+    <label>Hot tub
+      <select name="hot_tub_id" required>{{ select_options(hot_tub_options, default_hot_tub) }}</select>
+    </label>
+    {{ date_field("date", "Date", date, True) }}
+    {{ time_field("time", "Time", time, True) }}
+    <label>Status
+      <select name="status">{{ select_options(status_options, visit_status) }}</select>
+    </label>
+    <label>Service/SKU
+      <select name="service_sku" required>
+        <option value="">Select a service</option>
+        {{ select_options(service_options, selected_service_sku) }}
+      </select>
+    </label>
+    {{ number_field("ph_value", "pH Value", values.ph_value, "0", "14", "0.1", "Typical 7.2-7.6") }}
+    {{ number_field("free_chlorine", "Free Chlorine (FC) ppm", values.free_chlorine, "0", "", "0.1", "Pool 1-3; spa 2-4 ppm") }}
+    {{ number_field("total_chlorine", "Total Chlorine (TC) ppm", values.total_chlorine, "0", "", "0.1", "Example 3.0 ppm") }}
+    {{ number_field("total_alkalinity", "Total Alkalinity (TA) ppm", values.total_alkalinity, "0", "", "1", "Typical 80-120 ppm") }}
+    {{ number_field("water_temperature", "Water Temperature (°F)", values.water_temperature, "-50", "220", "0.1", "Example 102°F") }}
+    {{ number_field("calcium_hardness", "Calcium Hardness (CH) ppm", values.calcium_hardness, "0", "", "1", "Typical 150-250 ppm") }}
+    {{ text_area("work_notes", "Work notes", values.work_notes) }}
+    <div class="form-actions">
+      <button type="submit">Save visit</button>
+      <a class="button secondary" href="/visits">Cancel</a>
+      {{ delete_button("/visits", record_id) }}
+    </div>
+  </form>
+</section>
+{% endblock %}

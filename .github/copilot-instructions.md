@@ -42,6 +42,7 @@ When adding tooling or dependencies, update the relevant documentation and `requ
 These conventions come from the existing repository AI guidance and should be preserved as the project grows:
 
 - Prefer vanilla HTML5/CSS3/JavaScript for the UI and Python 3 for server-side code. Do not add a framework or dependency without a concrete need and an explicit dependency-manifest update.
+- All HTML lives in `templates/` and is rendered with Flask's `render_template` (Jinja2 autoescaping). Python views build plain data only; do not write HTML strings in Python modules. Shared form controls are macros in `templates/components/forms.html`, and styling belongs in `static/styles.css`, not inline `style=` attributes.
 - Prefer simplicity, maintainability, security, readability, production-quality code, and documented public APIs.
 - Use `snake_case` for variables and functions, `SCREAMING_SNAKE_CASE` for constants, `PascalCase` for classes, and a leading underscore for private/internal names. Keep module constants in `SCREAMING_SNAKE_CASE`.
 - Do not use arbitrary single-character variable names. An underscore-only name is reserved for intentionally ignored values, such as `for _ in range(...)` or `value, _ = pair`.

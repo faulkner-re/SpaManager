@@ -4,25 +4,30 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#123534">
-  <title>{{TITLE}} - SpaManager</title>
+  <title>{% block title %}{% endblock %} - SpaManager</title>
   <link rel="stylesheet" href="/static/styles.css">
 </head>
 <body>
+  {% macro nav_link(href, label) -%}
+  <a href="{{ href }}"{% if request.path == href or request.path.startswith(href ~ '/') %} aria-current="page"{% endif %}>{{ label }}</a>
+  {%- endmacro %}
   <a class="skip-link" href="#main-content">Skip to main content</a>
   <nav class="app-nav" aria-label="Main navigation">
     <a class="brand" href="/dashboard">SpaManager</a>
     <div class="nav-links">
-      <a href="/dashboard"{{CURRENT_DASHBOARD}}>Dashboard</a>
-      <a href="/customers"{{CURRENT_CUSTOMERS}}>Customers</a>
-      <a href="/properties"{{CURRENT_PROPERTIES}}>Properties</a>
-      <a href="/hot-tubs"{{CURRENT_HOT_TUBS}}>Tubs</a>
-      <a href="/visits"{{CURRENT_VISITS}}>Visits</a>
-      <a href="/settings"{{CURRENT_SETTINGS}}>Settings</a>
+      {{ nav_link("/dashboard", "Dashboard") }}
+      {{ nav_link("/customers", "Customers") }}
+      {{ nav_link("/properties", "Properties") }}
+      {{ nav_link("/hot-tubs", "Tubs") }}
+      {{ nav_link("/visits", "Visits") }}
+      {{ nav_link("/settings", "Settings") }}
       <a href="/logout">Logout</a>
     </div>
   </nav>
   <main id="main-content" class="app-main" tabindex="-1">
-    {{CONTENT}}
+    <p id="validation-instructions" class="sr-only">Please correct the indicated field.</p>
+    {% if notice %}<p role="status" class="notice">{{ notice }}</p>{% endif %}
+    {% block content %}{% endblock %}
   </main>
   <script src="/static/app.js" defer></script>
 </body>

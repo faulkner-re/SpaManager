@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 import configparser
-import html
 import json
 import math
 import re
@@ -13,7 +12,7 @@ from http import HTTPStatus
 from pathlib import Path
 from urllib.parse import urlencode
 
-from flask import Response, make_response, request
+from flask import Response, make_response, render_template, request
 from config import APP_ROOT, ApplicationSettings
 from spa_manager_security import (
     MANAGER,
@@ -27,19 +26,6 @@ from spa_manager_storage import (
 )
 
 APP_ROOT = Path(__file__).resolve().parent
-TEMPLATES_DIRECTORY = APP_ROOT / "templates"
-NOTE_MAX_LENGTH = 512
-TEMPLATE_HTML_KEYS = (
-    "BUTTON",
-    "CONTEXT",
-    "DETAIL",
-    "FIELD",
-    "FIELDS",
-    "HTML",
-    "LINKS",
-    "OPTIONS",
-    "ROWS",
-)
 REFERRAL_SOURCES = (
     "Cold Call",
     "Paper Ad",
@@ -108,14 +94,6 @@ NOTICE_MESSAGES = {
     "saved": "Record saved.",
     "deleted": "Record deleted.",
 }
-NAV_ITEMS = (
-    ("DASHBOARD", "/dashboard"),
-    ("CUSTOMERS", "/customers"),
-    ("PROPERTIES", "/properties"),
-    ("HOT_TUBS", "/hot-tubs"),
-    ("VISITS", "/visits"),
-    ("SETTINGS", "/settings"),
-)
 
 class SpaManagerViews:
     """Render SpaManager pages and process Flask-backed form submissions."""
@@ -140,12 +118,12 @@ class SpaManagerViews:
             self._redirect("/dashboard")
             return
         template_name = "setup.html" if path == "/setup" else "login.html"
-        self._send_html(HTTPStatus.OK, self._load_template(template_name))
+        self._send_template(HTTPStatus.OK, template_name)
 
     def _setup(self, form: dict[str, list[str]]) -> None:
         """Create the first local administrator."""
         if self.application.repository.has_users():
-            self._send_html(HTTPStatus.CONFLICT, self._page("Setup complete", "<p>Setup is already complete.</p>"))
+            self._send_template(HTTPStatus.CONFLICT, "setup_complete.html")
             return
         username = _first(form, "username").strip()
         password = _first(form, "password")
@@ -226,99 +204,46 @@ class SpaManagerViews:
             and str(visit.get("status", "")).lower() != "completed"
         ]
         upcoming_visits.sort(key=lambda visit: (str(visit.get("date")), str(visit.get("time"))))
-
-        price_rows = "".join(
-            f"<li><strong>{html.escape(key)}</strong>: ${html.escape(value)}</li>"
-            for key, value in sorted(self.application.service_prices.items())
+        self._send_template(
+            HTTPStatus.OK,
+            "dashboard.html",
+            username=username,
+            customer_count=len(self.application.repository.list_records("customers")),
+            property_count=len(self.application.repository.list_records("properties")),
+            hot_tub_count=len(self.application.repository.list_records("hot_tubs")),
+            visit_count=len(visits),
+            today_visits=today_visits,
+            upcoming_visits=upcoming_visits[:10],
+            service_prices=sorted(self.application.service_prices.items()),
         )
-        body = (
-            f"<h1>Welcome, {html.escape(username)}</h1>"
-            "<section class=\"card-grid\">"
-            f"{_summary_card('Customers', len(self.application.repository.list_records('customers')), '/customers')}"
-            f"{_summary_card('Properties', len(self.application.repository.list_records('properties')), '/properties')}"
-            f"{_summary_card('Hot tubs', len(self.application.repository.list_records('hot_tubs')), '/hot-tubs')}"
-            f"{_summary_card('Visits', len(visits), '/visits')}"
-            "</section>"
-            "<section class=\"dashboard-columns\">"
-            "<div><h2>Today's appointments</h2>"
-            f"{_visit_summary(today_visits, 'No visits scheduled today.')}</div>"
-            "<div><h2>Upcoming appointments</h2>"
-            f"{_visit_summary(upcoming_visits[:10], 'No upcoming visits.')}</div>"
-            "</section>"
-            "<section><h2>Service prices</h2><ul>"
-            f"{price_rows}</ul></section>"
-        )
-        self._send_html(HTTPStatus.OK, self._page("Dashboard", body))
 
     def _serve_settings(self) -> None:
         """Serve all values from config.ini and sku.ini."""
         parser = configparser.ConfigParser()
         parser.read(APP_ROOT / "config.ini", encoding="utf-8")
-
-        config_sections = ""
-        for section_name in parser.sections():
-            config_rows = "".join(
-                "<tr>"
-                f"<td>{html.escape(key)}</td>"
-                f"<td>{html.escape(str(value))}</td>"
-                "</tr>"
-                for key, value in parser.items(section_name)
-            )
-            config_sections += (
-                f"<section><h2>{html.escape(section_name)}</h2>"
-                "<div class=\"table-wrap\"><table>"
-                f"<caption class=\"sr-only\">{html.escape(section_name)} settings</caption><thead><tr>"
-                "<th scope=\"col\">Setting</th><th scope=\"col\">Value</th></tr></thead>"
-                f"<tbody>{config_rows}</tbody></table></div></section>"
-            )
-
-        sku_rows = "".join(
-            "<tr>"
-            f"<td>{html.escape(key)}</td>"
-            f"<td>{html.escape(str(value))}</td>"
-            "</tr>"
-            for key, value in sorted(self.application.service_prices.items())
-        )
-        body = (
-            "<div class=\"list-heading\"><h1>Settings</h1></div>"
-            "<section><h2>config.ini</h2>"
-            f"{config_sections}</section>"
-            "<section><h2>sku.ini</h2>"
-            "<div class=\"table-wrap\"><table><caption class=\"sr-only\">SKU prices</caption><thead><tr>"
-            "<th scope=\"col\">SKU</th><th scope=\"col\">Value</th></tr></thead>"
-            f"<tbody>{sku_rows}</tbody></table></div></section>"
-        )
-        self._send_html(
+        config_sections = [
+            {"name": section_name, "rows": parser.items(section_name)}
+            for section_name in parser.sections()
+        ]
+        self._send_template(
             HTTPStatus.OK,
-            self._page("Settings", self._blueprint_page("settings", body)),
+            "settings.html",
+            config_sections=config_sections,
+            sku_prices=sorted(self.application.service_prices.items()),
         )
 
     def _serve_customer_list(self) -> None:
         """Serve the customer list."""
-        customers = self.application.repository.list_records("customers")
-        rows = "".join(
-            _render_template(
-                "customers/list-row.html",
-                {
-                    "NAME": _customer_display_name(customer),
-                    "PHONE": str(customer.get("phone", "")),
-                    "STATUS": str(
-                        customer.get("lead_status", "")
-                    ),
-                    "ID": str(customer["id"]),
-                },
-            )
-            for customer in customers
-        )
-        body = self._blueprint_page(
-            "customers",
-            "list.html",
+        customers = [
             {
-                "ROWS": rows
-                or _render_template("components/empty-row.html", {"COLSPAN": "4", "MESSAGE": "No customers yet."}),
-            },
-        )
-        self._send_html(HTTPStatus.OK, self._page("Customers", body))
+                "id": str(customer["id"]),
+                "name": _customer_display_name(customer),
+                "phone": str(customer.get("phone", "")),
+                "status": str(customer.get("lead_status", "")),
+            }
+            for customer in self.application.repository.list_records("customers")
+        ]
+        self._send_template(HTTPStatus.OK, "customers/list.html", customers=customers)
 
     def _serve_customer_detail(self, record_id: str) -> None:
         """Serve a read-only customer detail page."""
@@ -327,20 +252,10 @@ class SpaManagerViews:
             self._send_error_page("Customer not found.", HTTPStatus.NOT_FOUND)
             return
         properties = [
-            prop
+            {"id": str(prop["id"]), "label": _property_display_address(prop)}
             for prop in self.application.repository.list_records("properties")
             if str(prop.get("customer_id")) == record_id
         ]
-        property_links = "".join(
-            _render_template(
-                "customers/property-link.html",
-                {
-                    "ID": str(prop["id"]),
-                    "LABEL": _property_display_address(prop),
-                },
-            )
-            for prop in properties
-        )
         fields = (
             ("Name", _customer_display_name(record)),
             ("Phone", str(record.get("phone", ""))),
@@ -352,20 +267,12 @@ class SpaManagerViews:
             ("Start Date", str(record.get("start_date", ""))),
             ("Notes", str(record.get("notes", ""))),
         )
-        body = _detail_page(
-            "Customer",
-            record_id,
-            fields,
-            f"/customers/{record_id}/edit",
-            "/customers",
-            _render_template(
-                "customers/detail-related.html",
-                {"LINKS": property_links or "<p>No properties yet.</p>"},
-            ),
-        )
-        self._send_html(
+        self._send_template(
             HTTPStatus.OK,
-            self._page("Customer", self._blueprint_page("customers", "detail.html", {"DETAIL": body})),
+            "customers/detail.html",
+            record_id=record_id,
+            fields=fields,
+            properties=properties,
         )
 
     def _serve_customer_form(self, record_id: Optional[str]) -> None:
@@ -375,49 +282,29 @@ class SpaManagerViews:
             self._send_error_page("Customer not found.", HTTPStatus.NOT_FOUND)
             return
         record = record or {}
-        referral_source = str(record.get("referral_source", ""))
-        referral_options = "".join(
-            _option_html(option, referral_source == option)
-            for option in REFERRAL_SOURCES
-        )
-        lead_status = str(record.get("lead_status", ""))
-        lead_status_options = "".join(
-            _option_html(option, lead_status == option)
-            for option in LEAD_STATUSES
-        )
-        billing_preference = str(record.get("billing_preference", ""))
-        billing_options = "".join(
-            _option_html(option, billing_preference == option)
-            for option in BILLING_PREFERENCES
-        )
-        preferred_contact_method = str(
-            record.get("preferred_contact_method", "Text") or "Text"
-        )
-        preferred_contact_options = "".join(
-            _option_html(option, preferred_contact_method == option)
-            for option in PREFERRED_CONTACT_METHODS
-        )
-        body = self._blueprint_page(
-            "customers",
-            "form.html",
-            {
-                "HEADING": "Edit customer" if record_id else "Add customer",
-                "CSRF_FIELD": _csrf_field(self._session()),
-                "ID": str(record.get("id", "")),
-                "FIRST_NAME_FIELD": _text_field("first_name", "First Name", str(record.get("first_name", "")), True, "given-name"),
-                "LAST_NAME_FIELD": _text_field("last_name", "Last Name", str(record.get("last_name", "")), True, "family-name"),
-                "PHONE_FIELD": _phone_field("phone", "Phone Number", str(record.get("phone", ""))),
-                "EMAIL_FIELD": _email_field("email", "Email", str(record.get("email", ""))),
-                "PREFERRED_CONTACT_OPTIONS": preferred_contact_options,
-                "LEAD_STATUS_OPTIONS": lead_status_options,
-                "REFERRAL_OPTIONS": referral_options,
-                "BILLING_OPTIONS": billing_options,
-                "START_DATE_FIELD": _date_field("start_date", "Start Date", str(record.get("start_date", ""))),
-                "NOTES_FIELD": _text_area("notes", "Notes", str(record.get("notes", ""))),
-                "DELETE_BUTTON": _delete_button("/customers", record_id),
+        self._send_template(
+            HTTPStatus.OK,
+            "customers/form.html",
+            heading="Edit customer" if record_id else "Add customer",
+            csrf_token=self._csrf_token(),
+            record_id=str(record.get("id", "")),
+            values={
+                "first_name": str(record.get("first_name", "")),
+                "last_name": str(record.get("last_name", "")),
+                "phone": str(record.get("phone", "")),
+                "email": str(record.get("email", "")),
+                "start_date": str(record.get("start_date", "")),
+                "notes": str(record.get("notes", "")),
             },
+            preferred_contact_method=str(record.get("preferred_contact_method", "Text") or "Text"),
+            preferred_contact_options=_option_pairs(PREFERRED_CONTACT_METHODS),
+            lead_status=str(record.get("lead_status", "")),
+            lead_status_options=_option_pairs(LEAD_STATUSES),
+            referral_source=str(record.get("referral_source", "")),
+            referral_options=_option_pairs(REFERRAL_SOURCES),
+            billing_preference=str(record.get("billing_preference", "")),
+            billing_options=_option_pairs(BILLING_PREFERENCES),
         )
-        self._send_html(HTTPStatus.OK, self._page("Customer", body))
 
     def _save_customer(self, form: dict[str, list[str]]) -> None:
         """Create or update a customer record."""
@@ -490,29 +377,24 @@ class SpaManagerViews:
                 for prop in properties
                 if str(prop.get("customer_id")) == customer_id
             ]
-        rows = "".join(
-            "<tr>"
-            f"<td>{html.escape(_property_display_name(prop))}</td>"
-            f"<td>{html.escape(str(prop.get('visit_frequency', '')))}</td>"
-            f"<td>{html.escape(str(prop.get('parking', '')))}</td>"
-            f"<td><a class=\"button secondary\" href=\"/properties/{html.escape(str(prop['id']))}\" "
-            f"aria-label=\"View property: {html.escape(_property_display_name(prop))}\">View</a>"
-            f"<a class=\"button secondary\" href=\"/properties/{html.escape(str(prop['id']))}/edit\" "
-            f"aria-label=\"Edit property: {html.escape(_property_display_name(prop))}\">Edit</a>"
-            f"<a class=\"button secondary\" href=\"/hot-tubs?property_id={html.escape(str(prop['id']))}\">Hot tubs</a></td>"
-            "</tr>"
+        rows = [
+            {
+                "id": str(prop["id"]),
+                "name": _property_display_name(prop),
+                "visit_frequency": str(prop.get("visit_frequency", "")),
+                "parking": str(prop.get("parking", "")),
+            }
             for prop in properties
-        )
+        ]
         new_link = "/properties/new"
         if customer_id:
-            new_link += f"?customer_id={html.escape(customer_id)}"
-        body = (
-            "<div class=\"list-heading\"><h1>Properties</h1>"
-            f"<a class=\"button\" href=\"{new_link}\">Add property</a></div>"
-            "<div class=\"table-wrap\"><table><caption class=\"sr-only\">Properties</caption><thead><tr><th scope=\"col\">Service address</th><th scope=\"col\">Visit Frequency</th><th scope=\"col\">Parking</th><th scope=\"col\">Actions</th></tr></thead>"
-            f"<tbody>{rows or '<tr><td colspan=\"4\">No properties yet.</td></tr>'}</tbody></table></div>"
+            new_link += f"?{urlencode({'customer_id': customer_id})}"
+        self._send_template(
+            HTTPStatus.OK,
+            "properties/list.html",
+            rows=rows,
+            new_link=new_link,
         )
-        self._send_html(HTTPStatus.OK, self._page("Properties", body))
 
     def _serve_property_detail(self, record_id: str) -> None:
         """Serve a read-only property detail page."""
@@ -524,15 +406,10 @@ class SpaManagerViews:
         customer = self.application.repository.get_record("customers", customer_id)
         customer_name = _customer_display_name(customer) if customer else "Not set"
         hot_tubs = [
-            tub
+            {"id": str(tub["id"]), "label": _hot_tub_display_name(tub)}
             for tub in self.application.repository.list_records("hot_tubs")
             if str(tub.get("property_id")) == record_id
         ]
-        hot_tub_links = "".join(
-            f"<a class=\"button secondary\" href=\"/hot-tubs/{html.escape(str(tub['id']))}\">"
-            f"{html.escape(_hot_tub_display_name(tub))}</a>"
-            for tub in hot_tubs
-        )
         fields = [
             ("Customer", customer_name),
             ("Site Nickname", str(record.get("site_nickname", ""))),
@@ -569,19 +446,13 @@ class SpaManagerViews:
                 ]
             )
         fields.append(("Notes", str(record.get("notes", ""))))
-        related = (
-            "<section class=\"detail-section\"><h2>Hot Tubs</h2>"
-            f"{hot_tub_links or '<p>No hot tubs yet.</p>'}</section>"
+        self._send_template(
+            HTTPStatus.OK,
+            "properties/detail.html",
+            record_id=record_id,
+            fields=tuple(fields),
+            hot_tubs=hot_tubs,
         )
-        body = _detail_page(
-            "Property",
-            record_id,
-            tuple(fields),
-            f"/properties/{record_id}/edit",
-            "/properties",
-            related,
-        )
-        self._send_html(HTTPStatus.OK, self._page("Property", body))
 
     def _serve_property_form(
         self,
@@ -598,57 +469,38 @@ class SpaManagerViews:
         if not customers:
             self._send_error_page("Add a customer before adding a property.")
             return
-        default_customer = str(record.get("customer_id") or _query_first(query, "customer_id") or "")
-        options = "".join(
-            "<option "
-            f"value=\"{html.escape(str(customer['id']))}\""
-            f"{' selected' if str(customer['id']) == default_customer else ''}>"
-            f"{html.escape(_customer_display_name(customer))}</option>"
-            for customer in customers
+        self._send_template(
+            HTTPStatus.OK,
+            "properties/form.html",
+            heading="Edit property" if record_id else "Add property",
+            csrf_token=self._csrf_token(),
+            record_id=str(record.get("id", "")),
+            customers=[
+                {"id": str(customer["id"]), "name": _customer_display_name(customer)}
+                for customer in customers
+            ],
+            default_customer=str(record.get("customer_id") or _query_first(query, "customer_id") or ""),
+            values={
+                "site_nickname": str(record.get("site_nickname", "")),
+                "street_address": str(record.get("street_address", "")),
+                "street_address_2": str(record.get("street_address_2", "")),
+                "city": str(record.get("city", "")),
+                "zip_code": str(record.get("zip_code", "")),
+                "access_code": str(record.get("access_code", "")),
+                "parking": str(record.get("parking", "")),
+                "notes": str(record.get("notes", "")),
+                "pets_note": str(record.get("pets_note", "")),
+                "water_access_note": str(record.get("water_access_note", "")),
+                "power_access_note": str(record.get("power_access_note", "")),
+            },
+            state=str(record.get("state", "WA") or "WA"),
+            state_options=_option_pairs(US_STATES),
+            visit_frequency=str(record.get("visit_frequency", "")),
+            visit_frequency_options=_option_pairs(VISIT_FREQUENCIES),
+            pets=_is_checked(record.get("pets")),
+            water_access=_is_checked(record.get("water_access")),
+            power_access=_is_checked(record.get("power_access")),
         )
-        visit_frequency = str(record.get("visit_frequency", ""))
-        visit_frequency_options = "".join(
-            "<option "
-            f"value=\"{html.escape(option)}\""
-            f"{' selected' if visit_frequency == option else ''}>"
-            f"{html.escape(option)}</option>"
-            for option in VISIT_FREQUENCIES
-        )
-        selected_state = str(record.get("state", "WA") or "WA")
-        state_options = "".join(
-            "<option "
-            f"value=\"{html.escape(state_code)}\""
-            f"{' selected' if selected_state == state_code else ''}>"
-            f"{html.escape(state_code)}</option>"
-            for state_code in US_STATES
-        )
-        body = (
-            "<div class=\"list-heading\"><h1>"
-            f"{'Edit property' if record_id else 'Add property'}</h1></div>"
-            "<form method=\"post\" action=\"/properties/save\" class=\"form-grid\">"
-            f"{_csrf_field(self._session())}"
-            f"<input type=\"hidden\" name=\"id\" value=\"{html.escape(str(record.get('id', '')))}\">"
-            f"<label>Customer<select name=\"customer_id\" required aria-describedby=\"validation-instructions\">{options}</select></label>"
-            f"{_text_field('site_nickname', 'Site Nickname', str(record.get('site_nickname', '')))}"
-            f"{_text_field('street_address', 'Street Address', str(record.get('street_address', '')), True, 'street-address')}"
-            f"{_text_field('street_address_2', 'Street Address 2', str(record.get('street_address_2', '')), False, 'address-line2')}"
-            f"{_text_field('city', 'City', str(record.get('city', '')), True, 'address-level2')}"
-            f"<label>State<select name=\"state\" required aria-describedby=\"validation-instructions\">{state_options}</select></label>"
-            f"{_text_field('zip_code', 'ZIP', str(record.get('zip_code', '')), False, 'postal-code')}"
-            f"{_text_field('access_code', 'Gate / Lockbox Code', str(record.get('access_code', '')))}"
-            f"{_checkbox_field('pets', 'Pets', _is_checked(record.get('pets')), 'pets_note', str(record.get('pets_note', '')), 'Pets note')}"
-            f"{_text_field('parking', 'Parking', str(record.get('parking', '')))}"
-            f"<label>Visit Frequency<select name=\"visit_frequency\">"
-            "<option value=\"\">Select a frequency</option>"
-            f"{visit_frequency_options}</select></label>"
-            f"{_checkbox_field('water_access', 'Water Access', _is_checked(record.get('water_access')), 'water_access_note', str(record.get('water_access_note', '')), 'Water access note')}"
-            f"{_checkbox_field('power_access', 'Power Access', _is_checked(record.get('power_access')), 'power_access_note', str(record.get('power_access_note', '')), 'Power access note')}"
-            f"{_text_area('notes', 'Notes', str(record.get('notes', '')))}"
-            "<div class=\"form-actions\"><button type=\"submit\">Save property</button>"
-            "<a class=\"button secondary\" href=\"/properties\">Cancel</a>"
-            f"{_delete_button('/properties', record_id)}</div></form>"
-        )
-        self._send_html(HTTPStatus.OK, self._page("Property", body))
 
     def _save_property(self, form: dict[str, list[str]]) -> None:
         """Create or update a property record."""
@@ -716,31 +568,24 @@ class SpaManagerViews:
             str(prop["id"]): str(prop.get("visit_frequency", ""))
             for prop in self.application.repository.list_records("properties")
         }
-        rows = "".join(
-            _render_template(
-                "hot_tubs/list-row.html",
-                {
-                    "NAME": _hot_tub_display_name(tub),
-                    "MODEL": str(tub.get("model", "")),
-                    "VISIT_FREQUENCY": properties.get(str(tub.get("property_id")), ""),
-                    "ID": str(tub["id"]),
-                },
-            )
+        rows = [
+            {
+                "id": str(tub["id"]),
+                "name": _hot_tub_display_name(tub),
+                "model": str(tub.get("model", "")),
+                "visit_frequency": properties.get(str(tub.get("property_id")), ""),
+            }
             for tub in hot_tubs
-        )
+        ]
         new_link = "/hot-tubs/new"
         if property_id:
             new_link += f"?{urlencode({'property_id': property_id})}"
-        body = self._blueprint_page(
-            "hot_tubs",
-            "list.html",
-            {
-                "NEW_LINK": new_link,
-                "ROWS": rows
-                or _render_template("components/empty-row.html", {"COLSPAN": "4", "MESSAGE": "No hot tubs yet."}),
-            },
+        self._send_template(
+            HTTPStatus.OK,
+            "hot_tubs/list.html",
+            rows=rows,
+            new_link=new_link,
         )
-        self._send_html(HTTPStatus.OK, self._page("Hot tubs", body))
 
     def _serve_hot_tub_detail(self, record_id: str) -> None:
         """Serve a read-only hot-tub detail page."""
@@ -784,20 +629,12 @@ class SpaManagerViews:
             ("Warranty Details", str(record.get("warranty_details", ""))),
             ("Notes", str(record.get("notes", ""))),
         )
-        body = _detail_page(
-            "Hot Tub",
-            record_id,
-            fields,
-            f"/hot-tubs/{record_id}/edit",
-            "/hot-tubs",
-            _render_template(
-                "hot_tubs/detail-related.html",
-                {"PROPERTY_ID": property_id, "RECORD_ID": record_id},
-            ),
-        )
-        self._send_html(
+        self._send_template(
             HTTPStatus.OK,
-            self._page("Hot Tub", self._blueprint_page("hot_tubs", "detail.html", {"DETAIL": body})),
+            "hot_tubs/detail.html",
+            record_id=record_id,
+            property_id=property_id,
+            fields=fields,
         )
 
     def _serve_hot_tub_form(
@@ -818,82 +655,61 @@ class SpaManagerViews:
         default_property = str(record.get("property_id") or _query_first(query, "property_id") or "")
         if not default_property and properties:
             default_property = str(properties[0].get("id", ""))
-        primary_sanitizer = str(
-            record.get("primary_sanitizer_type", "") or ""
-        )
-        primary_sanitizer_options = "".join(
-            _option_html(option, primary_sanitizer == option)
-            for option in PRIMARY_SANITIZER_TYPES
-        )
-        secondary_sanitizers = record.get("secondary_sanitizers", [])
-        if not isinstance(secondary_sanitizers, list):
-            secondary_sanitizers = []
         selected_property = next(
-            (
-                prop
-                for prop in properties
-                if str(prop.get("id")) == default_property
-            ),
+            (prop for prop in properties if str(prop.get("id")) == default_property),
             None,
         )
         selected_customer = None
         if selected_property is not None:
-            customer_id = str(selected_property.get("customer_id", ""))
             selected_customer = self.application.repository.get_record(
                 "customers",
-                customer_id,
+                str(selected_property.get("customer_id", "")),
             )
-        options = "".join(
-            _render_template(
-                "hot_tubs/property-option.html",
+        secondary_sanitizers = record.get("secondary_sanitizers", [])
+        if not isinstance(secondary_sanitizers, list):
+            secondary_sanitizers = []
+        repository = self.application.repository
+        self._send_template(
+            HTTPStatus.OK,
+            "hot_tubs/form.html",
+            heading="Edit hot tub" if record_id else "Add hot tub",
+            csrf_token=self._csrf_token(),
+            record_id=str(record.get("id", "")),
+            customer_context=_customer_context(selected_customer),
+            property_options=[
                 {
-                    "ID": str(prop["id"]),
-                    "SELECTED_HTML": " selected" if str(prop["id"]) == default_property else "",
-                    "CUSTOMER_NAME": _property_customer_name(self.application.repository, prop),
-                    "CUSTOMER_PHONE": _property_customer_field(self.application.repository, prop, "phone"),
-                    "CUSTOMER_EMAIL": _property_customer_field(self.application.repository, prop, "email"),
-                    "CUSTOMER_PREFERRED": _property_customer_field(self.application.repository, prop, "preferred_contact_method"),
-                    "CUSTOMER_LEAD_STATUS": _property_customer_field(self.application.repository, prop, "lead_status"),
-                    "CUSTOMER_BILLING": _property_customer_field(self.application.repository, prop, "billing_preference"),
-                    "LABEL": _property_display_address(prop),
-                },
-            )
-            for prop in properties
-        )
-        secondary_sanitizer_fields = "".join(
-            _simple_checkbox_field(
-                "secondary_sanitizers",
-                option,
-                option in secondary_sanitizers,
-            )
-            for option in SECONDARY_SANITIZER_TYPES
-        )
-        body = self._blueprint_page(
-            "hot_tubs",
-            "form.html",
-            {
-                "HEADING": "Edit hot tub" if record_id else "Add hot tub",
-                "CUSTOMER_CONTEXT": _customer_context_card(selected_customer),
-                "CSRF_FIELD": _csrf_field(self._session()),
-                "ID": str(record.get("id", "")),
-                "PROPERTY_OPTIONS": options,
-                "TUB_NICKNAME_FIELD": _text_field("tub_nickname", "Tub Nickname", str(record.get("tub_nickname", ""))),
-                "MAKE_FIELD": _text_field("make", "Make", str(record.get("make", ""))),
-                "MODEL_FIELD": _text_field("model", "Model", str(record.get("model", ""))),
-                "SERIAL_NUMBER_FIELD": _text_field("serial_number", "Serial number", str(record.get("serial_number", ""))),
-                "YEAR_FIELD": _text_field("year", "Year", str(record.get("year", ""))),
-                "GALLONS_FIELD": _text_field("gallons", "Gallons", str(record.get("gallons", ""))),
-                "PRIMARY_SANITIZER_OPTIONS": primary_sanitizer_options,
-                "SECONDARY_SANITIZER_FIELDS": secondary_sanitizer_fields,
-                "COVER_WIDTH_FIELD": _number_field("cover_width_inches", "Width", str(record.get("cover_width_inches", "")), "0", "", "0.1"),
-                "COVER_HEIGHT_FIELD": _number_field("cover_height_inches", "Height", str(record.get("cover_height_inches", "")), "0", "", "0.1"),
-                "COVER_DEPTH_FIELD": _number_field("cover_depth_inches", "Depth", str(record.get("cover_depth_inches", "")), "0", "", "0.1"),
-                "WARRANTY_DETAILS_FIELD": _text_field("warranty_details", "Warranty details", str(record.get("warranty_details", ""))),
-                "NOTES_FIELD": _text_area("notes", "Notes", str(record.get("notes", ""))),
-                "DELETE_BUTTON": _delete_button("/hot-tubs", record_id),
+                    "id": str(prop["id"]),
+                    "label": _property_display_address(prop),
+                    "selected": str(prop["id"]) == default_property,
+                    "customer_name": _property_customer_name(repository, prop),
+                    "customer_phone": _property_customer_field(repository, prop, "phone"),
+                    "customer_email": _property_customer_field(repository, prop, "email"),
+                    "customer_preferred": _property_customer_field(repository, prop, "preferred_contact_method"),
+                    "customer_lead_status": _property_customer_field(repository, prop, "lead_status"),
+                    "customer_billing": _property_customer_field(repository, prop, "billing_preference"),
+                }
+                for prop in properties
+            ],
+            values={
+                "tub_nickname": str(record.get("tub_nickname", "")),
+                "make": str(record.get("make", "")),
+                "model": str(record.get("model", "")),
+                "serial_number": str(record.get("serial_number", "")),
+                "year": str(record.get("year", "")),
+                "gallons": str(record.get("gallons", "")),
+                "cover_width_inches": str(record.get("cover_width_inches", "")),
+                "cover_height_inches": str(record.get("cover_height_inches", "")),
+                "cover_depth_inches": str(record.get("cover_depth_inches", "")),
+                "warranty_details": str(record.get("warranty_details", "")),
+                "notes": str(record.get("notes", "")),
             },
+            primary_sanitizer=str(record.get("primary_sanitizer_type", "") or ""),
+            primary_sanitizer_options=_option_pairs(PRIMARY_SANITIZER_TYPES),
+            secondary_sanitizers=[
+                (option, option in secondary_sanitizers)
+                for option in SECONDARY_SANITIZER_TYPES
+            ],
         )
-        self._send_html(HTTPStatus.OK, self._page("Hot tub", body))
 
     def _save_hot_tub(self, form: dict[str, list[str]]) -> None:
         """Create or update a hot-tub record."""
@@ -964,31 +780,24 @@ class SpaManagerViews:
             key=lambda visit: (str(visit.get("date", "")), str(visit.get("time", ""))),
             reverse=True,
         )
-        rows = "".join(
-            _render_template(
-                "visits/list-row.html",
-                {
-                    "DATE": str(visit.get("date", "")),
-                    "TIME": str(visit.get("time", "")),
-                    "STATUS": str(visit.get("status", "")),
-                    "ID": str(visit["id"]),
-                },
-            )
+        rows = [
+            {
+                "id": str(visit["id"]),
+                "date": str(visit.get("date", "")),
+                "time": str(visit.get("time", "")),
+                "status": str(visit.get("status", "")),
+            }
             for visit in visits
-        )
+        ]
         new_link = "/visits/new"
         if hot_tub_id:
             new_link += f"?{urlencode({'hot_tub_id': hot_tub_id})}"
-        body = self._blueprint_page(
-            "visits",
-            "list.html",
-            {
-                "NEW_LINK": new_link,
-                "ROWS": rows
-                or _render_template("components/empty-row.html", {"COLSPAN": "4", "MESSAGE": "No visits yet."}),
-            },
+        self._send_template(
+            HTTPStatus.OK,
+            "visits/list.html",
+            rows=rows,
+            new_link=new_link,
         )
-        self._send_html(HTTPStatus.OK, self._page("Visits", body))
 
     def _serve_visit_detail(self, record_id: str) -> None:
         """Serve a read-only visit detail page."""
@@ -1026,24 +835,14 @@ class SpaManagerViews:
             ("Timestamp", str(record.get("timestamp", ""))),
             ("Hot Tub", hot_tub_name),
         )
-        body = _detail_page(
-            "Visit",
-            record_id,
-            fields,
-            f"/visits/{record_id}/edit",
-            "/visits",
-            _render_template(
-                "visits/detail-related.html",
-                {
-                    "HOT_TUB_ID": hot_tub_id,
-                    "PROPERTY_ID": str(record.get("property_id", "")),
-                    "CUSTOMER_ID": str(record.get("customer_id", "")),
-                },
-            ),
-        )
-        self._send_html(
+        self._send_template(
             HTTPStatus.OK,
-            self._page("Visit", self._blueprint_page("visits", "detail.html", {"DETAIL": body})),
+            "visits/detail.html",
+            record_id=record_id,
+            fields=fields,
+            hot_tub_id=hot_tub_id,
+            property_id=str(record.get("property_id", "")),
+            customer_id=str(record.get("customer_id", "")),
         )
 
     def _serve_visit_form(
@@ -1062,15 +861,6 @@ class SpaManagerViews:
             self._send_error_page("Add a property and hot tub before adding a visit.")
             return
         default_hot_tub = str(record.get("hot_tub_id") or _query_first(query, "hot_tub_id") or "")
-        hot_tub_options = "".join(
-            _option_html(
-                str(tub["id"]),
-                str(tub["id"]) == default_hot_tub,
-                f"{tub.get('make', '')} {tub.get('model', '')}",
-            )
-            for tub in hot_tubs
-        )
-
         if not record_id and default_hot_tub:
             previous_visit = self._previous_visit(default_hot_tub)
             if previous_visit:
@@ -1088,48 +878,37 @@ class SpaManagerViews:
                     "calcium_hardness": previous_visit.get("calcium_hardness", ""),
                     "work_notes": "",
                 }
-
-        status_values = ("Scheduled", "In progress", "Completed", "Cancelled")
-        status_options = "".join(
-            _option_html(
-                status,
-                str(record.get("status", "Scheduled")) == status,
-            )
-            for status in status_values
-        )
-        selected_service_sku = str(record.get("service_sku", "")).strip()
-        service_options = "".join(
-            _option_html(
-                sku,
-                sku == selected_service_sku,
-                f"{sku.replace('_', ' ').title()} - ${float(price):,.2f}",
-            )
-            for sku, price in sorted(self.application.service_prices.items())
-            if _is_valid_service_price(price)
-        )
-        body = self._blueprint_page(
-            "visits",
-            "form.html",
-            {
-                "HEADING": "Edit visit" if record_id else "Add visit",
-                "CSRF_FIELD": _csrf_field(self._session()),
-                "ID": str(record.get("id", "")),
-                "HOT_TUB_OPTIONS": hot_tub_options,
-                "DATE_FIELD": _date_field("date", "Date", str(record.get("date", _today_string())), True),
-                "TIME_FIELD": _time_field("time", "Time", str(record.get("time", _now_time_string())), True),
-                "STATUS_OPTIONS": status_options,
-                "SERVICE_OPTIONS": service_options,
-                "PH_FIELD": _number_field("ph_value", "pH Value", str(record.get("ph_value", "")), "0", "14", "0.1", "Typical 7.2-7.6"),
-                "FREE_CHLORINE_FIELD": _number_field("free_chlorine", "Free Chlorine (FC) ppm", str(record.get("free_chlorine", "")), "0", "", "0.1", "Pool 1-3; spa 2-4 ppm"),
-                "TOTAL_CHLORINE_FIELD": _number_field("total_chlorine", "Total Chlorine (TC) ppm", str(record.get("total_chlorine", "")), "0", "", "0.1", "Example 3.0 ppm"),
-                "TOTAL_ALKALINITY_FIELD": _number_field("total_alkalinity", "Total Alkalinity (TA) ppm", str(record.get("total_alkalinity", "")), "0", "", "1", "Typical 80-120 ppm"),
-                "WATER_TEMPERATURE_FIELD": _number_field("water_temperature", "Water Temperature (°F)", str(record.get("water_temperature", "")), "-50", "220", "0.1", "Example 102°F"),
-                "CALCIUM_HARDNESS_FIELD": _number_field("calcium_hardness", "Calcium Hardness (CH) ppm", str(record.get("calcium_hardness", "")), "0", "", "1", "Typical 150-250 ppm"),
-                "WORK_NOTES_FIELD": _text_area("work_notes", "Work notes", str(record.get("work_notes", ""))),
-                "DELETE_BUTTON": _delete_button("/visits", record_id),
+        self._send_template(
+            HTTPStatus.OK,
+            "visits/form.html",
+            heading="Edit visit" if record_id else "Add visit",
+            csrf_token=self._csrf_token(),
+            record_id=str(record.get("id", "")),
+            hot_tub_options=[
+                (str(tub["id"]), f"{tub.get('make', '')} {tub.get('model', '')}")
+                for tub in hot_tubs
+            ],
+            default_hot_tub=default_hot_tub,
+            date=str(record.get("date", _today_string())),
+            time=str(record.get("time", _now_time_string())),
+            visit_status=str(record.get("status", "Scheduled")),
+            status_options=_option_pairs(("Scheduled", "In progress", "Completed", "Cancelled")),
+            selected_service_sku=str(record.get("service_sku", "")).strip(),
+            service_options=[
+                (sku, f"{sku.replace('_', ' ').title()} - ${float(price):,.2f}")
+                for sku, price in sorted(self.application.service_prices.items())
+                if _is_valid_service_price(price)
+            ],
+            values={
+                "ph_value": str(record.get("ph_value", "")),
+                "free_chlorine": str(record.get("free_chlorine", "")),
+                "total_chlorine": str(record.get("total_chlorine", "")),
+                "total_alkalinity": str(record.get("total_alkalinity", "")),
+                "water_temperature": str(record.get("water_temperature", "")),
+                "calcium_hardness": str(record.get("calcium_hardness", "")),
+                "work_notes": str(record.get("work_notes", "")),
             },
         )
-        self._send_html(HTTPStatus.OK, self._page("Visit", body))
 
     def _save_visit(self, form: dict[str, list[str]]) -> None:
         """Create or update a timestamped visit without overwriting history."""
@@ -1257,22 +1036,17 @@ class SpaManagerViews:
         entity_label: str,
     ) -> None:
         """Ask the user to confirm a destructive delete before submitting it."""
-        session = self._session()
-        if session is None:
+        if self._session() is None:
             self._redirect("/login")
             return
-        escaped_id = html.escape(record_id)
-        body = (
-            f"<h1>Delete this {html.escape(entity_label)}?</h1>"
-            f"<p>This permanently removes the {html.escape(entity_label)} record and cannot be undone.</p>"
-            f"<form method=\"post\" action=\"{html.escape(redirect_path)}/{escaped_id}/delete\" class=\"form-grid\">"
-            f"{_csrf_field(session)}"
-            "<input type=\"hidden\" name=\"confirm_delete\" value=\"yes\">"
-            "<button type=\"submit\" class=\"danger\">Confirm delete</button>"
-            "</form>"
-            f"<p><a class=\"button secondary\" href=\"{html.escape(redirect_path)}/{escaped_id}\">Cancel</a></p>"
+        self._send_template(
+            HTTPStatus.OK,
+            "delete_confirm.html",
+            entity_label=entity_label,
+            record_id=record_id,
+            redirect_path=redirect_path,
+            csrf_token=self._csrf_token(),
         )
-        self._send_html(HTTPStatus.OK, self._page("Confirm delete", body))
 
     def _authenticated_username(self) -> Optional[str]:
         """Return the username for a live session."""
@@ -1307,12 +1081,7 @@ class SpaManagerViews:
         status: HTTPStatus = HTTPStatus.BAD_REQUEST,
     ) -> None:
         """Send a validated, escaped error page."""
-        body = (
-            f'<p role="alert" aria-describedby="validation-instructions" '
-            f'class="notice error">{html.escape(message)}</p>'
-            "<p><a class=\"button secondary\" href=\"/dashboard\">Return to dashboard</a></p>"
-        )
-        self._send_html(status, self._page("Error", body))
+        self._send_template(status, "error.html", message=message)
 
     def _send_json(self, payload: dict[str, object]) -> None:
         """Send a JSON response."""
@@ -1322,11 +1091,31 @@ class SpaManagerViews:
         )
         self.response.headers["Content-Type"] = "application/json"
 
-    def _send_html(self, status: HTTPStatus | int, body: str) -> None:
-        """Send an HTML response with basic security headers."""
-        response = make_response(body, status)
+
+    def _send_template(
+        self,
+        status: HTTPStatus | int,
+        template_name: str,
+        **context: object,
+    ) -> None:
+        """Render a Jinja template with Flask and send it as the HTML response.
+
+        Args:
+            status: HTTP status code for the response.
+            template_name: Template path relative to the templates directory.
+            **context: Plain data passed to the template. Jinja escapes it.
+        """
+        context.setdefault("notice", _notice_message())
+        response = make_response(render_template(template_name, **context), status)
         response.headers["Content-Type"] = "text/html; charset=utf-8"
         self.response = response
+
+    def _csrf_token(self) -> str:
+        """Return the CSRF token for the live session, or an empty string."""
+        session = self._session()
+        if session is None:
+            return ""
+        return str(getattr(session, "csrf_token", ""))
 
     def _redirect(self, location: str) -> None:
         """Send a safe see-other redirect."""
@@ -1334,103 +1123,24 @@ class SpaManagerViews:
         response.headers["Location"] = location
         self.response = response
 
-    def _load_template(self, template_name: str) -> str:
-        """Load and render a public HTML template."""
-        template_path = TEMPLATES_DIRECTORY / template_name
-        if not template_path.exists():
-            return self._page("Error", "<p>Template not found.</p>")
-        return template_path.read_text(encoding="utf-8")
 
-    def _blueprint_page(
-        self,
-        template_directory: str,
-        template_name: str,
-        replacements: dict[str, str] | None = None,
-    ) -> str:
-        """Render a feature template through its blueprint-owned wrapper."""
-        content = (
-            template_name
-            if replacements is None
-            else _render_template(
-                f"{template_directory}/{template_name}",
-                replacements,
-            )
-        )
-        template_path = (
-            TEMPLATES_DIRECTORY
-            / template_directory
-            / "page.html"
-        )
-        if not template_path.exists():
-            if replacements is None:
-                return content
-            raise FileNotFoundError(f"Template not found: {template_path}")
-        template = template_path.read_text(encoding="utf-8")
-        return template.replace("{{CONTENT}}", content)
 
-    def _page(self, title: str, content: str) -> str:
-        """Render the authenticated application shell."""
-        template = (TEMPLATES_DIRECTORY / "base.html").read_text(encoding="utf-8")
-        current_path = request.path
-        for key, href in NAV_ITEMS:
-            template = template.replace(
-                f"{{{{CURRENT_{key}}}}}",
-                _current_nav_attribute(current_path, href),
-            )
-        notice_html = self._notice_html()
-        return (
-            template.replace("{{TITLE}}", html.escape(title))
-            .replace(
-                "{{CONTENT}}",
-                '<p id="validation-instructions" class="sr-only">'
-                "Please correct the indicated field.</p>"
-                + notice_html
-                + content,
-            )
-        )
 
-    def _notice_html(self) -> str:
-        """Render a whitelisted success notice from the query string."""
-        message = NOTICE_MESSAGES.get(request.args.get("notice", ""))
-        if message is None:
-            return ""
-        return f"<p role=\"status\" class=\"notice\">{html.escape(message)}</p>"
+
+def _notice_message() -> Optional[str]:
+    """Return the whitelisted success notice named by the query string, if any."""
+    return NOTICE_MESSAGES.get(request.args.get("notice", ""))
+
+def _option_pairs(values: tuple[str, ...]) -> list[tuple[str, str]]:
+    """Return (value, label) pairs where the label is the value itself."""
+    return [(value, value) for value in values]
 
 def _with_notice(location: str, notice: str) -> str:
     """Append a whitelisted notice key to a redirect location."""
     separator = "&" if "?" in location else "?"
     return f"{location}{separator}{urlencode({'notice': notice})}"
 
-def _render_template(
-    template_name: str,
-    replacements: dict[str, str],
-) -> str:
-    """Render a trusted internal template with escaped scalar values.
 
-    Replacement keys ending in an item from TEMPLATE_HTML_KEYS are treated as
-    pre-rendered internal markup. All other values are HTML-escaped.
-    """
-    template_path = TEMPLATES_DIRECTORY / template_name
-    if not template_path.exists():
-        raise FileNotFoundError(f"Template not found: {template_path}")
-    rendered = template_path.read_text(encoding="utf-8")
-    for key, value in replacements.items():
-        replacement = (
-            value
-            if key.endswith(TEMPLATE_HTML_KEYS)
-            else html.escape(value)
-        )
-        rendered = rendered.replace(f"{{{{{key}}}}}", replacement)
-    unresolved = re.findall(r"\{\{[A-Z][A-Z0-9_]*\}\}", rendered)
-    if unresolved:
-        raise ValueError(f"Unresolved template values in {template_name}: {unresolved}")
-    return rendered
-
-def _current_nav_attribute(current_path: str, href: str) -> str:
-    """Return aria-current for the navigation link matching the request path."""
-    if current_path == href or current_path.startswith(f"{href}/"):
-        return " aria-current=\"page\""
-    return ""
 
 def _first(form: dict[str, list[str]], name: str) -> str:
     """Return the first form value or an empty string."""
@@ -1464,191 +1174,16 @@ def _utc_timestamp() -> str:
 
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
-def _detail_page(
-    title: str,
-    record_id: str,
-    fields: tuple[tuple[str, str], ...],
-    edit_path: str,
-    back_path: str,
-    related: str = "",
-) -> str:
-    """Render a read-only record detail page."""
-    field_items = "".join(
-        _render_template(
-            "components/detail-field.html",
-            {
-                "LABEL": label,
-                "VALUE": str(value).strip() or "Not set",
-            },
-        )
-        for label, value in fields
-    )
-    return _render_template(
-        "components/detail.html",
-        {
-            "TITLE": title,
-            "BACK_PATH": back_path,
-            "EDIT_PATH": edit_path,
-            "FIELDS_HTML": field_items,
-            "RELATED_HTML": related,
-        },
-    )
-
-def _option_html(value: str, selected: bool, label: str | None = None) -> str:
-    """Render an escaped select option."""
-    return _render_template(
-        "components/option.html",
-        {
-            "VALUE": value,
-            "LABEL": label if label is not None else value,
-            "SELECTED_HTML": " selected" if selected else "",
-        },
-    )
-
-def _summary_card(title: str, count: int, link: str) -> str:
-    """Render a dashboard summary card."""
-    return (
-        f"<a class=\"summary-card\" href=\"{html.escape(link)}\">"
-        f"<strong>{html.escape(str(count))}</strong><span>{html.escape(title)}</span></a>"
-    )
-
-def _visit_summary(visits: list[dict[str, object]], empty_message: str) -> str:
-    """Render a compact visit summary list."""
-    if not visits:
-        return f"<p>{html.escape(empty_message)}</p>"
-    items = "".join(
-        "<li>"
-        f"<strong>{html.escape(str(visit.get('time', '')))}</strong> "
-        f"{html.escape(str(visit.get('status', '')))} "
-        f"<a href=\"/visits/{html.escape(str(visit['id']))}/edit\" "
-        f"aria-label=\"Edit visit on {html.escape(str(visit.get('date', '')))} at "
-        f"{html.escape(str(visit.get('time', '')))}\">Edit</a>"
-        "</li>"
-        for visit in visits
-    )
-    return f"<ul class=\"compact-list\">{items}</ul>"
-
-def _csrf_field(session: object) -> str:
-    """Render a hidden CSRF field."""
-    if session is None:
-        return ""
-    return (
-        "<input type=\"hidden\" name=\"csrf_token\" value=\""
-        f"{html.escape(str(getattr(session, 'csrf_token', '')))}\">"
-    )
-
-def _text_field(
-    name: str,
-    label: str,
-    value: str,
-    required: bool = False,
-    autocomplete: str = "",
-) -> str:
-    """Render a text input with label."""
-    required_attribute = " required" if required else ""
-    described_by_attribute = (
-        ' aria-describedby="validation-instructions"'
-        if required
-        else ""
-    )
-    autocomplete_attribute = (
-        f' autocomplete="{html.escape(autocomplete)}"'
-        if autocomplete
-        else ""
-    )
-    return (
-        f"<label>{html.escape(label)}"
-        f"<input type=\"text\" name=\"{html.escape(name)}\" "
-        f"value=\"{html.escape(value)}\"{required_attribute}"
-        f"{autocomplete_attribute}{described_by_attribute}></label>"
-    )
-
-def _phone_field(
-    name: str,
-    label: str,
-    value: str,
-) -> str:
-    """Render a phone input with basic browser validation."""
-    return (
-        f"<label>{html.escape(label)}"
-        f"<input type=\"tel\" name=\"{html.escape(name)}\" "
-        f"value=\"{html.escape(value)}\" autocomplete=\"tel\" "
-        'aria-describedby="validation-instructions" '
-        "pattern=\"[0-9+(). -]{7,20}\" "
-        "title=\"Enter 7 to 15 digits, with optional +, parentheses, spaces, or hyphen separators\"></label>"
-    )
 
 
-def _email_field(
-    name: str,
-    label: str,
-    value: str,
-) -> str:
-    """Render an email input with browser validation."""
-    return (
-        f"<label>{html.escape(label)}"
-        f"<input type=\"email\" name=\"{html.escape(name)}\" "
-        f"value=\"{html.escape(value)}\" autocomplete=\"email\" "
-        'aria-describedby="validation-instructions"></label>'
-    )
 
-def _date_field(
-    name: str,
-    label: str,
-    value: str,
-    required: bool = False,
-) -> str:
-    """Render a native date input."""
-    required_attribute = " required" if required else ""
-    return (
-        f"<label>{html.escape(label)}"
-        f"<input type=\"date\" name=\"{html.escape(name)}\" "
-        f"value=\"{html.escape(value)}\"{required_attribute} "
-        'aria-describedby="validation-instructions"></label>'
-    )
 
-def _time_field(
-    name: str,
-    label: str,
-    value: str,
-    required: bool = False,
-) -> str:
-    """Render a native time input."""
-    required_attribute = " required" if required else ""
-    return (
-        f"<label>{html.escape(label)}"
-        f"<input type=\"time\" name=\"{html.escape(name)}\" "
-        f"value=\"{html.escape(value)}\"{required_attribute} "
-        'aria-describedby="validation-instructions"></label>'
-    )
 
-def _number_field(
-    name: str,
-    label: str,
-    value: str,
-    minimum: str,
-    maximum: str,
-    step: str,
-    placeholder: str = "",
-) -> str:
-    """Render a numeric input with inclusive browser limits."""
-    maximum_attribute = (
-        f" max=\"{html.escape(maximum)}\""
-        if maximum
-        else ""
-    )
-    placeholder_attribute = (
-        f" placeholder=\"{html.escape(placeholder)}\""
-        if placeholder
-        else ""
-    )
-    return (
-        f"<label>{html.escape(label)}"
-        f"<input type=\"number\" name=\"{html.escape(name)}\" "
-        f"value=\"{html.escape(value)}\" min=\"{html.escape(minimum)}\" "
-        f"{maximum_attribute}{placeholder_attribute} step=\"{html.escape(step)}\" "
-        'aria-describedby="validation-instructions"></label>'
-    )
+
+
+
+
+
 
 def _customer_display_name(customer: dict[str, object]) -> str:
     """Return a customer display name."""
@@ -1683,44 +1218,21 @@ def _property_customer_field(
     value = str(customer.get(field_name, "")).strip()
     return value or "Not set"
 
-def _customer_context_card(
-    customer: dict[str, object] | None,
-) -> str:
-    """Render read-only customer context for a hot-tub form."""
+def _customer_context(customer: dict[str, object] | None) -> dict[str, str]:
+    """Return display values for the read-only customer card on hot-tub forms."""
     if customer is None:
-        name = "Not set"
-        phone = "Not set"
-        email = "Not set"
-        preferred_contact = "Not set"
-        lead_status = "Not set"
-        billing_preference = "Not set"
-    else:
-        name = _customer_display_name(customer) or "Not set"
-        phone = str(customer.get("phone", "")).strip() or "Not set"
-        email = str(customer.get("email", "")).strip() or "Not set"
-        preferred_contact = str(
-            customer.get("preferred_contact_method") or ""
-        ).strip() or "Not set"
-        lead_status = str(
-            customer.get("lead_status") or ""
-        ).strip() or "Not set"
-        billing_preference = str(
-            customer.get("billing_preference", "")
-        ).strip() or "Not set"
-    return (
-        "<section id=\"hot-tub-customer-context\" class=\"customer-context-card\" "
-        "aria-live=\"polite\" aria-atomic=\"true\">"
-        "<p class=\"sr-only\" data-customer-context-status></p>"
-        "<div class=\"customer-context-heading\"><h2>Customer Information</h2></div>"
-        "<dl>"
-        f"<div><dt>Name</dt><dd data-customer-field=\"name\">{html.escape(name)}</dd></div>"
-        f"<div><dt>Phone</dt><dd data-customer-field=\"phone\">{html.escape(phone)}</dd></div>"
-        f"<div><dt>Email</dt><dd data-customer-field=\"email\">{html.escape(email)}</dd></div>"
-        f"<div><dt>Preferred Contact</dt><dd data-customer-field=\"preferred\">{html.escape(preferred_contact)}</dd></div>"
-        f"<div><dt>Lead Status</dt><dd data-customer-field=\"lead-status\">{html.escape(lead_status)}</dd></div>"
-        f"<div><dt>Billing Preference</dt><dd data-customer-field=\"billing\">{html.escape(billing_preference)}</dd></div>"
-        "</dl></section>"
-    )
+        return {
+            key: "Not set"
+            for key in ("name", "phone", "email", "preferred", "lead_status", "billing")
+        }
+    return {
+        "name": _customer_display_name(customer) or "Not set",
+        "phone": str(customer.get("phone", "")).strip() or "Not set",
+        "email": str(customer.get("email", "")).strip() or "Not set",
+        "preferred": str(customer.get("preferred_contact_method") or "").strip() or "Not set",
+        "lead_status": str(customer.get("lead_status") or "").strip() or "Not set",
+        "billing": str(customer.get("billing_preference", "")).strip() or "Not set",
+    }
 
 def _property_display_address(prop: dict[str, object]) -> str:
     """Return a concise property address for lists and selectors."""
@@ -1844,59 +1356,6 @@ def _checkbox_value(form: dict[str, list[str]], name: str) -> bool:
     value = _first(form, name).strip().lower()
     return value in ("true", "1", "yes", "on")
 
-def _text_area(name: str, label: str, value: str) -> str:
-    """Render a labeled text area."""
-    return (
-        f"<label>{html.escape(label)}"
-        f"<textarea name=\"{html.escape(name)}\" rows=\"5\" "
-        f"maxlength=\"{NOTE_MAX_LENGTH}\" "
-        'aria-describedby="validation-instructions">'
-        f"{html.escape(value)}</textarea></label>"
-    )
 
-def _simple_checkbox_field(
-    name: str,
-    label: str,
-    checked: bool,
-) -> str:
-    """Render a standalone checkbox input."""
-    checked_attribute = " checked" if checked else ""
-    return (
-        "<label class=\"checkbox-label\">"
-        f"<input type=\"checkbox\" name=\"{html.escape(name)}\" "
-        f"value=\"{html.escape(label)}\"{checked_attribute}>"
-        f"{html.escape(label)}</label>"
-    )
 
-def _checkbox_field(
-    name: str,
-    label: str,
-    checked: bool,
-    note_name: str,
-    note_value: str,
-    note_label: str,
-) -> str:
-    """Render a checkbox and its short-note field."""
-    checked_attribute = " checked" if checked else ""
-    hidden_attribute = "" if checked else " hidden"
-    return (
-        "<div class=\"checkbox-field\">"
-        f"<label class=\"checkbox-label\"><input type=\"checkbox\" name=\"{html.escape(name)}\""
-        f"{checked_attribute} data-toggle-note=\"{html.escape(note_name)}\">"
-        f"{html.escape(label)}</label>"
-        f"<label class=\"short-note\" data-note=\"{html.escape(note_name)}\"{hidden_attribute}>"
-        f"{html.escape(note_label)}"
-        f"<input type=\"text\" name=\"{html.escape(note_name)}\" "
-        f"value=\"{html.escape(note_value)}\" maxlength=\"120\"></label>"
-        "</div>"
-    )
 
-def _delete_button(base_path: str, record_id: Optional[str]) -> str:
-    """Render a delete form button when editing an existing record."""
-    if not record_id:
-        return ""
-    return (
-        "<button type=\"submit\" formmethod=\"post\" "
-        f"formaction=\"{html.escape(base_path)}/{html.escape(record_id)}/delete\" "
-        "class=\"danger\">Delete</button>"
-    )

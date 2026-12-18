@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% from "components/forms.html" import csrf_field, text_field, text_area, checkbox_with_note, select_options, delete_button %}
+{% block title %}Property{% endblock %}
+{% block content %}
+<div class="list-heading"><h1>{{ heading }}</h1></div>
+<form method="post" action="/properties/save" class="form-grid">
+  {{ csrf_field(csrf_token) }}
+  <input type="hidden" name="id" value="{{ record_id }}">
+  <label>Customer<select name="customer_id" required aria-describedby="validation-instructions">{% for customer in customers %}<option value="{{ customer.id }}"{% if customer.id == default_customer %} selected{% endif %}>{{ customer.name }}</option>{% endfor %}</select></label>
+  {{ text_field("site_nickname", "Site Nickname", values.site_nickname) }}
+  {{ text_field("street_address", "Street Address", values.street_address, True, "street-address") }}
+  {{ text_field("street_address_2", "Street Address 2", values.street_address_2, False, "address-line2") }}
+  {{ text_field("city", "City", values.city, True, "address-level2") }}
+  <label>State<select name="state" required aria-describedby="validation-instructions">{{ select_options(state_options, state) }}</select></label>
+  {{ text_field("zip_code", "ZIP", values.zip_code, False, "postal-code") }}
+  {{ text_field("access_code", "Gate / Lockbox Code", values.access_code) }}
+  {{ checkbox_with_note("pets", "Pets", pets, "pets_note", values.pets_note, "Pets note") }}
+  {{ text_field("parking", "Parking", values.parking) }}
+  <label>Visit Frequency<select name="visit_frequency">
+    <option value="">Select a frequency</option>
+    {{ select_options(visit_frequency_options, visit_frequency) }}
+  </select></label>
+  {{ checkbox_with_note("water_access", "Water Access", water_access, "water_access_note", values.water_access_note, "Water access note") }}
+  {{ checkbox_with_note("power_access", "Power Access", power_access, "power_access_note", values.power_access_note, "Power access note") }}
+  {{ text_area("notes", "Notes", values.notes) }}
+  <div class="form-actions"><button type="submit">Save property</button>
+    <a class="button secondary" href="/properties">Cancel</a>
+    {{ delete_button("/properties", record_id) }}</div>
+</form>
+{% endblock %}

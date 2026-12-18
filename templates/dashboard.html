@@ -1,14 +1,20 @@
-<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Dashboard - SpaManager</title>
-  <link rel="stylesheet" href="/static/styles.css">
-</head>
-<body>
-  <main class="app-main">
-    <h1>Dashboard</h1>
-  </main>
-</body>
-</html>
+{% extends "base.html" %}
+{% from "components/summary_card.html" import summary_card %}
+{% from "components/visit_summary.html" import visit_summary %}
+{% block title %}Dashboard{% endblock %}
+{% block content %}
+<h1>Welcome, {{ username }}</h1>
+<section class="card-grid">
+  {{ summary_card("Customers", customer_count, "/customers") }}
+  {{ summary_card("Properties", property_count, "/properties") }}
+  {{ summary_card("Hot tubs", hot_tub_count, "/hot-tubs") }}
+  {{ summary_card("Visits", visit_count, "/visits") }}
+</section>
+<section class="dashboard-columns">
+  <div><h2>Today's appointments</h2>{{ visit_summary(today_visits, "No visits scheduled today.") }}</div>
+  <div><h2>Upcoming appointments</h2>{{ visit_summary(upcoming_visits, "No upcoming visits.") }}</div>
+</section>
+<section><h2>Service prices</h2><ul>
+  {% for key, value in service_prices %}<li><strong>{{ key }}</strong>: ${{ value }}</li>{% endfor %}
+</ul></section>
+{% endblock %}
