@@ -21,10 +21,10 @@
       <tbody>
         {% for row in rows %}
         <tr>
-          <td>{{ row.name }}</td>
-          <td>{{ row.model }}</td>
-          <td>{{ row.visit_frequency }}</td>
-          <td>
+          <td data-label="Make">{{ row.name }}</td>
+          <td data-label="Model">{{ row.model }}</td>
+          <td data-label="Visit Frequency">{{ row.visit_frequency }}</td>
+          <td data-label="Actions">
             <a class="button secondary" href="/hot-tubs/{{ row.id }}" aria-label="View hot tub: {{ row.name }}">View</a>
             <a class="button secondary" href="/hot-tubs/{{ row.id }}/edit" aria-label="Edit hot tub: {{ row.name }}">Edit</a>
             <a class="button secondary" href="/visits?hot_tub_id={{ row.id }}">Visits</a>

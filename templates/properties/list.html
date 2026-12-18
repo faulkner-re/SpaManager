@@ -20,10 +20,10 @@
     <tbody>
       {% for row in rows %}
       <tr>
-        <td>{{ row.name }}</td>
-        <td>{{ row.visit_frequency }}</td>
-        <td>{{ row.parking }}</td>
-        <td><a class="button secondary" href="/properties/{{ row.id }}" aria-label="View property: {{ row.name }}">View</a><a class="button secondary" href="/properties/{{ row.id }}/edit" aria-label="Edit property: {{ row.name }}">Edit</a><a class="button secondary" href="/hot-tubs?property_id={{ row.id }}">Hot tubs</a></td>
+        <td data-label="Service address">{{ row.name }}</td>
+        <td data-label="Visit Frequency">{{ row.visit_frequency }}</td>
+        <td data-label="Parking">{{ row.parking }}</td>
+        <td data-label="Actions"><a class="button secondary" href="/properties/{{ row.id }}" aria-label="View property: {{ row.name }}">View</a><a class="button secondary" href="/properties/{{ row.id }}/edit" aria-label="Edit property: {{ row.name }}">Edit</a><a class="button secondary" href="/hot-tubs?property_id={{ row.id }}">Hot tubs</a></td>
       </tr>
       {% else %}
       {{ empty_row(4, "No properties yet.") }}
