@@ -27,6 +27,8 @@ When adding tooling, update the relevant documentation and dependency manifest i
 python -m compileall app.py config.py spa_manager_views.py
 ```
 
+When adding tooling or dependencies, update the relevant documentation and `requirements.txt` in the same change.
+
 ## Configuration and pricing
 
 - `config.ini` is reserved for non-secret application/server configuration.
