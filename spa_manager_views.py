@@ -288,20 +288,10 @@ class SpaManagerViews:
             self._send_error_page("Customer not found.", HTTPStatus.NOT_FOUND)
             return
         properties = [
-            prop
+            {"id": str(prop["id"]), "label": _property_display_address(prop)}
             for prop in self.application.repository.list_records("properties")
             if str(prop.get("customer_id")) == record_id
         ]
-        property_links = "".join(
-            _render_template(
-                "customers/property-link.html",
-                {
-                    "ID": str(prop["id"]),
-                    "LABEL": _property_display_address(prop),
-                },
-            )
-            for prop in properties
-        )
         fields = (
             ("Name", _customer_display_name(record)),
             ("Phone", str(record.get("phone", ""))),
@@ -313,20 +303,12 @@ class SpaManagerViews:
             ("Start Date", str(record.get("start_date", ""))),
             ("Notes", str(record.get("notes", ""))),
         )
-        body = _detail_page(
-            "Customer",
-            record_id,
-            fields,
-            f"/customers/{record_id}/edit",
-            "/customers",
-            _render_template(
-                "customers/detail-related.html",
-                {"LINKS": property_links or "<p>No properties yet.</p>"},
-            ),
-        )
-        self._send_html(
+        self._send_template(
             HTTPStatus.OK,
-            self._page("Customer", self._blueprint_page("customers", "detail.html", {"DETAIL": body})),
+            "customers/detail.html",
+            record_id=record_id,
+            fields=fields,
+            properties=properties,
         )
 
     def _serve_customer_form(self, record_id: Optional[str]) -> None:
@@ -485,15 +467,10 @@ class SpaManagerViews:
         customer = self.application.repository.get_record("customers", customer_id)
         customer_name = _customer_display_name(customer) if customer else "Not set"
         hot_tubs = [
-            tub
+            {"id": str(tub["id"]), "label": _hot_tub_display_name(tub)}
             for tub in self.application.repository.list_records("hot_tubs")
             if str(tub.get("property_id")) == record_id
         ]
-        hot_tub_links = "".join(
-            f"<a class=\"button secondary\" href=\"/hot-tubs/{html.escape(str(tub['id']))}\">"
-            f"{html.escape(_hot_tub_display_name(tub))}</a>"
-            for tub in hot_tubs
-        )
         fields = [
             ("Customer", customer_name),
             ("Site Nickname", str(record.get("site_nickname", ""))),
@@ -530,19 +507,13 @@ class SpaManagerViews:
                 ]
             )
         fields.append(("Notes", str(record.get("notes", ""))))
-        related = (
-            "<section class=\"detail-section\"><h2>Hot Tubs</h2>"
-            f"{hot_tub_links or '<p>No hot tubs yet.</p>'}</section>"
+        self._send_template(
+            HTTPStatus.OK,
+            "properties/detail.html",
+            record_id=record_id,
+            fields=tuple(fields),
+            hot_tubs=hot_tubs,
         )
-        body = _detail_page(
-            "Property",
-            record_id,
-            tuple(fields),
-            f"/properties/{record_id}/edit",
-            "/properties",
-            related,
-        )
-        self._send_html(HTTPStatus.OK, self._page("Property", body))
 
     def _serve_property_form(
         self,
@@ -745,20 +716,12 @@ class SpaManagerViews:
             ("Warranty Details", str(record.get("warranty_details", ""))),
             ("Notes", str(record.get("notes", ""))),
         )
-        body = _detail_page(
-            "Hot Tub",
-            record_id,
-            fields,
-            f"/hot-tubs/{record_id}/edit",
-            "/hot-tubs",
-            _render_template(
-                "hot_tubs/detail-related.html",
-                {"PROPERTY_ID": property_id, "RECORD_ID": record_id},
-            ),
-        )
-        self._send_html(
+        self._send_template(
             HTTPStatus.OK,
-            self._page("Hot Tub", self._blueprint_page("hot_tubs", "detail.html", {"DETAIL": body})),
+            "hot_tubs/detail.html",
+            record_id=record_id,
+            property_id=property_id,
+            fields=fields,
         )
 
     def _serve_hot_tub_form(
@@ -987,24 +950,14 @@ class SpaManagerViews:
             ("Timestamp", str(record.get("timestamp", ""))),
             ("Hot Tub", hot_tub_name),
         )
-        body = _detail_page(
-            "Visit",
-            record_id,
-            fields,
-            f"/visits/{record_id}/edit",
-            "/visits",
-            _render_template(
-                "visits/detail-related.html",
-                {
-                    "HOT_TUB_ID": hot_tub_id,
-                    "PROPERTY_ID": str(record.get("property_id", "")),
-                    "CUSTOMER_ID": str(record.get("customer_id", "")),
-                },
-            ),
-        )
-        self._send_html(
+        self._send_template(
             HTTPStatus.OK,
-            self._page("Visit", self._blueprint_page("visits", "detail.html", {"DETAIL": body})),
+            "visits/detail.html",
+            record_id=record_id,
+            fields=fields,
+            hot_tub_id=hot_tub_id,
+            property_id=str(record.get("property_id", "")),
+            customer_id=str(record.get("customer_id", "")),
         )
 
     def _serve_visit_form(
@@ -1441,36 +1394,6 @@ def _utc_timestamp() -> str:
     from datetime import datetime, timezone
 
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
-
-def _detail_page(
-    title: str,
-    record_id: str,
-    fields: tuple[tuple[str, str], ...],
-    edit_path: str,
-    back_path: str,
-    related: str = "",
-) -> str:
-    """Render a read-only record detail page."""
-    field_items = "".join(
-        _render_template(
-            "components/detail-field.html",
-            {
-                "LABEL": label,
-                "VALUE": str(value).strip() or "Not set",
-            },
-        )
-        for label, value in fields
-    )
-    return _render_template(
-        "components/detail.html",
-        {
-            "TITLE": title,
-            "BACK_PATH": back_path,
-            "EDIT_PATH": edit_path,
-            "FIELDS_HTML": field_items,
-            "RELATED_HTML": related,
-        },
-    )
 
 def _option_html(value: str, selected: bool, label: str | None = None) -> str:
     """Render an escaped select option."""

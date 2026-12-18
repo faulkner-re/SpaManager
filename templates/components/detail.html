@@ -1,11 +1,13 @@
+{# Read-only record detail: heading, action buttons and a definition list of fields. #}
+{% macro detail_page(title, fields, edit_path, back_path) -%}
 <div class="list-heading">
-  <h1>{{TITLE}} Details</h1>
+  <h1>{{ title }} Details</h1>
   <div>
-    <a class="button secondary" href="{{BACK_PATH}}">Back</a>
-    <a class="button" href="{{EDIT_PATH}}">Edit</a>
+    <a class="button secondary" href="{{ back_path }}">Back</a>
+    <a class="button" href="{{ edit_path }}">Edit</a>
   </div>
 </div>
 <section class="detail-section">
-  <dl class="detail-grid">{{FIELDS_HTML}}</dl>
+  <dl class="detail-grid">{% for label, value in fields %}<div><dt>{{ label }}</dt><dd>{{ (value ~ "")|trim or "Not set" }}</dd></div>{% endfor %}</dl>
 </section>
-{{RELATED_HTML}}
+{%- endmacro %}
