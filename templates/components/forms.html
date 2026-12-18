@@ -1,0 +1,51 @@
+{#- Shared form controls. Each macro reproduces the markup of the Python helper it replaces. Values are escaped by Jinja autoescaping. -#}
+
+{% macro csrf_field(token) -%}
+{% if token %}<input type="hidden" name="csrf_token" value="{{ token }}">{% endif %}
+{%- endmacro %}
+
+{% macro text_field(name, label, value, required=False, autocomplete="") -%}
+<label>{{ label }}<input type="text" name="{{ name }}" value="{{ value }}"{% if required %} required{% endif %}{% if autocomplete %} autocomplete="{{ autocomplete }}"{% endif %}{% if required %} aria-describedby="validation-instructions"{% endif %}></label>
+{%- endmacro %}
+
+{% macro phone_field(name, label, value) -%}
+<label>{{ label }}<input type="tel" name="{{ name }}" value="{{ value }}" autocomplete="tel" aria-describedby="validation-instructions" pattern="[0-9+(). -]{7,20}" title="Enter 7 to 15 digits, with optional +, parentheses, spaces, or hyphen separators"></label>
+{%- endmacro %}
+
+{% macro email_field(name, label, value) -%}
+<label>{{ label }}<input type="email" name="{{ name }}" value="{{ value }}" autocomplete="email" aria-describedby="validation-instructions"></label>
+{%- endmacro %}
+
+{% macro date_field(name, label, value, required=False) -%}
+<label>{{ label }}<input type="date" name="{{ name }}" value="{{ value }}"{% if required %} required{% endif %} aria-describedby="validation-instructions"></label>
+{%- endmacro %}
+
+{% macro time_field(name, label, value, required=False) -%}
+<label>{{ label }}<input type="time" name="{{ name }}" value="{{ value }}"{% if required %} required{% endif %} aria-describedby="validation-instructions"></label>
+{%- endmacro %}
+
+{% macro number_field(name, label, value, minimum, maximum, step, placeholder="") -%}
+<label>{{ label }}<input type="number" name="{{ name }}" value="{{ value }}" min="{{ minimum }}"{% if maximum %} max="{{ maximum }}"{% endif %}{% if placeholder %} placeholder="{{ placeholder }}"{% endif %} step="{{ step }}" aria-describedby="validation-instructions"></label>
+{%- endmacro %}
+
+{# maxlength matches NOTE_MAX_LENGTH in spa_manager_views.py. #}
+{% macro text_area(name, label, value, maxlength=512) -%}
+<label>{{ label }}<textarea name="{{ name }}" rows="5" maxlength="{{ maxlength }}" aria-describedby="validation-instructions">{{ value }}</textarea></label>
+{%- endmacro %}
+
+{% macro simple_checkbox(name, label, checked) -%}
+<label class="checkbox-label"><input type="checkbox" name="{{ name }}" value="{{ label }}"{% if checked %} checked{% endif %}>{{ label }}</label>
+{%- endmacro %}
+
+{% macro checkbox_with_note(name, label, checked, note_name, note_value, note_label) -%}
+<div class="checkbox-field"><label class="checkbox-label"><input type="checkbox" name="{{ name }}"{% if checked %} checked{% endif %} data-toggle-note="{{ note_name }}">{{ label }}</label><label class="short-note" data-note="{{ note_name }}"{% if not checked %} hidden{% endif %}>{{ note_label }}<input type="text" name="{{ note_name }}" value="{{ note_value }}" maxlength="120"></label></div>
+{%- endmacro %}
+
+{# options is a list of (value, label) pairs; selected is the value to mark. #}
+{% macro select_options(options, selected) -%}
+{% for value, label in options %}<option value="{{ value }}"{% if value == selected %} selected{% endif %}>{{ label }}</option>{% endfor %}
+{%- endmacro %}
+
+{% macro delete_button(base_path, record_id) -%}
+{% if record_id %}<button type="submit" formmethod="post" formaction="{{ base_path }}/{{ record_id }}/delete" class="danger">Delete</button>{% endif %}
+{%- endmacro %}

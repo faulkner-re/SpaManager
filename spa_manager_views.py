@@ -13,7 +13,7 @@ from http import HTTPStatus
 from pathlib import Path
 from urllib.parse import urlencode
 
-from flask import Response, make_response, request
+from flask import Response, make_response, render_template, request
 from config import APP_ROOT, ApplicationSettings
 from spa_manager_security import (
     MANAGER,
@@ -1328,6 +1328,29 @@ class SpaManagerViews:
         response.headers["Content-Type"] = "text/html; charset=utf-8"
         self.response = response
 
+    def _send_template(
+        self,
+        status: HTTPStatus | int,
+        template_name: str,
+        **context: object,
+    ) -> None:
+        """Render a Jinja template with Flask and send it as the HTML response.
+
+        Args:
+            status: HTTP status code for the response.
+            template_name: Template path relative to the templates directory.
+            **context: Plain data passed to the template. Jinja escapes it.
+        """
+        context.setdefault("notice", _notice_message())
+        self._send_html(status, render_template(template_name, **context))
+
+    def _csrf_token(self) -> str:
+        """Return the CSRF token for the live session, or an empty string."""
+        session = self._session()
+        if session is None:
+            return ""
+        return str(getattr(session, "csrf_token", ""))
+
     def _redirect(self, location: str) -> None:
         """Send a safe see-other redirect."""
         response = make_response("", HTTPStatus.SEE_OTHER)
@@ -1395,6 +1418,10 @@ class SpaManagerViews:
         if message is None:
             return ""
         return f"<p role=\"status\" class=\"notice\">{html.escape(message)}</p>"
+
+def _notice_message() -> Optional[str]:
+    """Return the whitelisted success notice named by the query string, if any."""
+    return NOTICE_MESSAGES.get(request.args.get("notice", ""))
 
 def _with_notice(location: str, notice: str) -> str:
     """Append a whitelisted notice key to a redirect location."""
