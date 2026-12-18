@@ -590,31 +590,24 @@ class SpaManagerViews:
             str(prop["id"]): str(prop.get("visit_frequency", ""))
             for prop in self.application.repository.list_records("properties")
         }
-        rows = "".join(
-            _render_template(
-                "hot_tubs/list-row.html",
-                {
-                    "NAME": _hot_tub_display_name(tub),
-                    "MODEL": str(tub.get("model", "")),
-                    "VISIT_FREQUENCY": properties.get(str(tub.get("property_id")), ""),
-                    "ID": str(tub["id"]),
-                },
-            )
+        rows = [
+            {
+                "id": str(tub["id"]),
+                "name": _hot_tub_display_name(tub),
+                "model": str(tub.get("model", "")),
+                "visit_frequency": properties.get(str(tub.get("property_id")), ""),
+            }
             for tub in hot_tubs
-        )
+        ]
         new_link = "/hot-tubs/new"
         if property_id:
             new_link += f"?{urlencode({'property_id': property_id})}"
-        body = self._blueprint_page(
-            "hot_tubs",
-            "list.html",
-            {
-                "NEW_LINK": new_link,
-                "ROWS": rows
-                or _render_template("components/empty-row.html", {"COLSPAN": "4", "MESSAGE": "No hot tubs yet."}),
-            },
+        self._send_template(
+            HTTPStatus.OK,
+            "hot_tubs/list.html",
+            rows=rows,
+            new_link=new_link,
         )
-        self._send_html(HTTPStatus.OK, self._page("Hot tubs", body))
 
     def _serve_hot_tub_detail(self, record_id: str) -> None:
         """Serve a read-only hot-tub detail page."""
@@ -684,82 +677,61 @@ class SpaManagerViews:
         default_property = str(record.get("property_id") or _query_first(query, "property_id") or "")
         if not default_property and properties:
             default_property = str(properties[0].get("id", ""))
-        primary_sanitizer = str(
-            record.get("primary_sanitizer_type", "") or ""
-        )
-        primary_sanitizer_options = "".join(
-            _option_html(option, primary_sanitizer == option)
-            for option in PRIMARY_SANITIZER_TYPES
-        )
-        secondary_sanitizers = record.get("secondary_sanitizers", [])
-        if not isinstance(secondary_sanitizers, list):
-            secondary_sanitizers = []
         selected_property = next(
-            (
-                prop
-                for prop in properties
-                if str(prop.get("id")) == default_property
-            ),
+            (prop for prop in properties if str(prop.get("id")) == default_property),
             None,
         )
         selected_customer = None
         if selected_property is not None:
-            customer_id = str(selected_property.get("customer_id", ""))
             selected_customer = self.application.repository.get_record(
                 "customers",
-                customer_id,
+                str(selected_property.get("customer_id", "")),
             )
-        options = "".join(
-            _render_template(
-                "hot_tubs/property-option.html",
+        secondary_sanitizers = record.get("secondary_sanitizers", [])
+        if not isinstance(secondary_sanitizers, list):
+            secondary_sanitizers = []
+        repository = self.application.repository
+        self._send_template(
+            HTTPStatus.OK,
+            "hot_tubs/form.html",
+            heading="Edit hot tub" if record_id else "Add hot tub",
+            csrf_token=self._csrf_token(),
+            record_id=str(record.get("id", "")),
+            customer_context=_customer_context(selected_customer),
+            property_options=[
                 {
-                    "ID": str(prop["id"]),
-                    "SELECTED_HTML": " selected" if str(prop["id"]) == default_property else "",
-                    "CUSTOMER_NAME": _property_customer_name(self.application.repository, prop),
-                    "CUSTOMER_PHONE": _property_customer_field(self.application.repository, prop, "phone"),
-                    "CUSTOMER_EMAIL": _property_customer_field(self.application.repository, prop, "email"),
-                    "CUSTOMER_PREFERRED": _property_customer_field(self.application.repository, prop, "preferred_contact_method"),
-                    "CUSTOMER_LEAD_STATUS": _property_customer_field(self.application.repository, prop, "lead_status"),
-                    "CUSTOMER_BILLING": _property_customer_field(self.application.repository, prop, "billing_preference"),
-                    "LABEL": _property_display_address(prop),
-                },
-            )
-            for prop in properties
-        )
-        secondary_sanitizer_fields = "".join(
-            _simple_checkbox_field(
-                "secondary_sanitizers",
-                option,
-                option in secondary_sanitizers,
-            )
-            for option in SECONDARY_SANITIZER_TYPES
-        )
-        body = self._blueprint_page(
-            "hot_tubs",
-            "form.html",
-            {
-                "HEADING": "Edit hot tub" if record_id else "Add hot tub",
-                "CUSTOMER_CONTEXT": _customer_context_card(selected_customer),
-                "CSRF_FIELD": _csrf_field(self._session()),
-                "ID": str(record.get("id", "")),
-                "PROPERTY_OPTIONS": options,
-                "TUB_NICKNAME_FIELD": _text_field("tub_nickname", "Tub Nickname", str(record.get("tub_nickname", ""))),
-                "MAKE_FIELD": _text_field("make", "Make", str(record.get("make", ""))),
-                "MODEL_FIELD": _text_field("model", "Model", str(record.get("model", ""))),
-                "SERIAL_NUMBER_FIELD": _text_field("serial_number", "Serial number", str(record.get("serial_number", ""))),
-                "YEAR_FIELD": _text_field("year", "Year", str(record.get("year", ""))),
-                "GALLONS_FIELD": _text_field("gallons", "Gallons", str(record.get("gallons", ""))),
-                "PRIMARY_SANITIZER_OPTIONS": primary_sanitizer_options,
-                "SECONDARY_SANITIZER_FIELDS": secondary_sanitizer_fields,
-                "COVER_WIDTH_FIELD": _number_field("cover_width_inches", "Width", str(record.get("cover_width_inches", "")), "0", "", "0.1"),
-                "COVER_HEIGHT_FIELD": _number_field("cover_height_inches", "Height", str(record.get("cover_height_inches", "")), "0", "", "0.1"),
-                "COVER_DEPTH_FIELD": _number_field("cover_depth_inches", "Depth", str(record.get("cover_depth_inches", "")), "0", "", "0.1"),
-                "WARRANTY_DETAILS_FIELD": _text_field("warranty_details", "Warranty details", str(record.get("warranty_details", ""))),
-                "NOTES_FIELD": _text_area("notes", "Notes", str(record.get("notes", ""))),
-                "DELETE_BUTTON": _delete_button("/hot-tubs", record_id),
+                    "id": str(prop["id"]),
+                    "label": _property_display_address(prop),
+                    "selected": str(prop["id"]) == default_property,
+                    "customer_name": _property_customer_name(repository, prop),
+                    "customer_phone": _property_customer_field(repository, prop, "phone"),
+                    "customer_email": _property_customer_field(repository, prop, "email"),
+                    "customer_preferred": _property_customer_field(repository, prop, "preferred_contact_method"),
+                    "customer_lead_status": _property_customer_field(repository, prop, "lead_status"),
+                    "customer_billing": _property_customer_field(repository, prop, "billing_preference"),
+                }
+                for prop in properties
+            ],
+            values={
+                "tub_nickname": str(record.get("tub_nickname", "")),
+                "make": str(record.get("make", "")),
+                "model": str(record.get("model", "")),
+                "serial_number": str(record.get("serial_number", "")),
+                "year": str(record.get("year", "")),
+                "gallons": str(record.get("gallons", "")),
+                "cover_width_inches": str(record.get("cover_width_inches", "")),
+                "cover_height_inches": str(record.get("cover_height_inches", "")),
+                "cover_depth_inches": str(record.get("cover_depth_inches", "")),
+                "warranty_details": str(record.get("warranty_details", "")),
+                "notes": str(record.get("notes", "")),
             },
+            primary_sanitizer=str(record.get("primary_sanitizer_type", "") or ""),
+            primary_sanitizer_options=_option_pairs(PRIMARY_SANITIZER_TYPES),
+            secondary_sanitizers=[
+                (option, option in secondary_sanitizers)
+                for option in SECONDARY_SANITIZER_TYPES
+            ],
         )
-        self._send_html(HTTPStatus.OK, self._page("Hot tub", body))
 
     def _save_hot_tub(self, form: dict[str, list[str]]) -> None:
         """Create or update a hot-tub record."""
@@ -1530,44 +1502,21 @@ def _property_customer_field(
     value = str(customer.get(field_name, "")).strip()
     return value or "Not set"
 
-def _customer_context_card(
-    customer: dict[str, object] | None,
-) -> str:
-    """Render read-only customer context for a hot-tub form."""
+def _customer_context(customer: dict[str, object] | None) -> dict[str, str]:
+    """Return display values for the read-only customer card on hot-tub forms."""
     if customer is None:
-        name = "Not set"
-        phone = "Not set"
-        email = "Not set"
-        preferred_contact = "Not set"
-        lead_status = "Not set"
-        billing_preference = "Not set"
-    else:
-        name = _customer_display_name(customer) or "Not set"
-        phone = str(customer.get("phone", "")).strip() or "Not set"
-        email = str(customer.get("email", "")).strip() or "Not set"
-        preferred_contact = str(
-            customer.get("preferred_contact_method") or ""
-        ).strip() or "Not set"
-        lead_status = str(
-            customer.get("lead_status") or ""
-        ).strip() or "Not set"
-        billing_preference = str(
-            customer.get("billing_preference", "")
-        ).strip() or "Not set"
-    return (
-        "<section id=\"hot-tub-customer-context\" class=\"customer-context-card\" "
-        "aria-live=\"polite\" aria-atomic=\"true\">"
-        "<p class=\"sr-only\" data-customer-context-status></p>"
-        "<div class=\"customer-context-heading\"><h2>Customer Information</h2></div>"
-        "<dl>"
-        f"<div><dt>Name</dt><dd data-customer-field=\"name\">{html.escape(name)}</dd></div>"
-        f"<div><dt>Phone</dt><dd data-customer-field=\"phone\">{html.escape(phone)}</dd></div>"
-        f"<div><dt>Email</dt><dd data-customer-field=\"email\">{html.escape(email)}</dd></div>"
-        f"<div><dt>Preferred Contact</dt><dd data-customer-field=\"preferred\">{html.escape(preferred_contact)}</dd></div>"
-        f"<div><dt>Lead Status</dt><dd data-customer-field=\"lead-status\">{html.escape(lead_status)}</dd></div>"
-        f"<div><dt>Billing Preference</dt><dd data-customer-field=\"billing\">{html.escape(billing_preference)}</dd></div>"
-        "</dl></section>"
-    )
+        return {
+            key: "Not set"
+            for key in ("name", "phone", "email", "preferred", "lead_status", "billing")
+        }
+    return {
+        "name": _customer_display_name(customer) or "Not set",
+        "phone": str(customer.get("phone", "")).strip() or "Not set",
+        "email": str(customer.get("email", "")).strip() or "Not set",
+        "preferred": str(customer.get("preferred_contact_method") or "").strip() or "Not set",
+        "lead_status": str(customer.get("lead_status") or "").strip() or "Not set",
+        "billing": str(customer.get("billing_preference", "")).strip() or "Not set",
+    }
 
 def _property_display_address(prop: dict[str, object]) -> str:
     """Return a concise property address for lists and selectors."""
