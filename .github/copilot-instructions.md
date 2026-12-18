@@ -2,13 +2,7 @@
 
 ## Project status and entry points
 
-SpaManager is a working Python CRM for spa, hot tub, and water-fountain businesses. It uses the standard-library `http.server` (no web framework), JSON file storage, and server-side HTML templates. See `CLAUDE.md` for the architecture overview.
-
-- `app.py` is the entry point; it wires settings, `SecretManager`, `JsonRepository`, `SessionStore`, and SKU prices into a `SpaManagerApplication`.
-- `spa_manager_app.py` holds the single `SpaManagerHandler` (routing logic, validation, CSRF, auth) and HTML-fragment helpers.
-- `blueprints/` contains thin routers for customers, hot tubs, and visits that delegate to handler methods.
-- `spa_manager_storage.py` and `spa_manager_security.py` provide persistence/validation and encryption/password/session handling.
-- `templates/` and `static/` hold the HTML templates and vanilla JS/CSS.
+SpaManager is a Flask-based CRM for spa, hot tub, and water-fountain businesses. `app.py` is the sole application entry point and exposes the Flask application factory. `config.py` owns validated configuration loading. Do not describe planned features as implemented.
 
 The product model is intentionally relational:
 
@@ -16,24 +10,28 @@ The product model is intentionally relational:
 
 Keep these records separate. A customer can have multiple properties, and a hot tub can change ownership when a property is sold. Visit records should retain timestamped readings, chemical notes, work notes, and task completion history.
 
-`README.md` contains setup and run instructions. Do not describe planned features (such as the inventory module) as implemented.
+`README.md` contains the product direction. Route behavior is documented in `docs/routes.txt`.
 
 ## Build, test, and lint
 
-Dependencies are listed in `requirements.txt` (currently only `cryptography`). There is no configured linter or formatter.
+No project-defined build, lint, or formatting configuration currently exists:
 
-```bash
-python -m pip install -r requirements.txt
-python app.py                                 # run the server
-python -m unittest discover tests             # run all tests
-python -m unittest tests.test_spa_manager.JsonRepositoryTests.<test_name>   # single test
+- `requirements.txt` contains the runtime Flask, Gunicorn, and cryptography dependencies.
+- Tests use Python's standard `unittest` runner.
+- There is no configured linter or formatter.
+- The application entry point is `python app.py`; the WSGI factory is `app:create_app()`.
+
+When adding tooling, update the relevant documentation and dependency manifest in the same change. Until then, a lightweight syntax check is:
+
+```powershell
+python -m compileall app.py config.py spa_manager_views.py
 ```
 
 When adding tooling or dependencies, update the relevant documentation and `requirements.txt` in the same change.
 
 ## Configuration and pricing
 
-- `config.ini` holds server, storage, and security settings; `SPA_MANAGER_*` environment variables override it. `release.ini` holds the version and last push date, both required at startup.
+- `config.ini` is reserved for non-secret application/server configuration.
 - `sku.ini` stores service prices as simple `KEY=VALUE` entries, including hourly, basic, premium, closing, and refill services.
 - `example_data/example_env` and `example_data/spa_manager.service` are deployment examples.
 - Keep secrets and environment-specific values out of tracked source. Gate and lockbox codes are sensitive: authentication and encryption are required before storing or displaying them.

@@ -1,44 +1,383 @@
-#!/usr/bin/env python3
-"""
-Run the SpaManager web application.
-"""
+"""SpaManager Flask application factory and development entry point."""
 
 from __future__ import annotations
 
+import logging
 import os
-import configparser
-from pathlib import Path
+import uuid
 
-from spa_manager_app import (
-    SpaManagerApplication,
-    load_settings,
+from flask import Flask, Response, render_template, request, send_from_directory
+
+from config import (
+    APP_ROOT,
+    load_release_metadata,
     load_service_prices,
-    make_server,
+    load_settings,
 )
-from spa_manager_security import SecretManager, SessionStore
+from spa_manager_views import (
+    SpaManagerApplication,
+    SpaManagerViews,
+)
+from spa_manager_security import (
+    MANAGER,
+    SecretManager,
+    SessionStore,
+    login_required,
+    protect_route,
+)
 from spa_manager_storage import JsonRepository
 
-APP_ROOT = Path(__file__).resolve().parent
-RELEASE_FILE = APP_ROOT / "release.ini"
+STATIC_DIRECTORY = APP_ROOT / "static"
+LOGGER = logging.getLogger(__name__)
 
-def load_release_metadata() -> tuple[str, str]:
-    """Load application version and last push date.
+
+def create_app(application: SpaManagerApplication | None = None) -> Flask:
+    """Create and configure the Flask application.
+
+    Args:
+        application: Optional prebuilt dependency container for tests or
+            embedding. When omitted, configuration and storage dependencies are
+            created from the repository settings.
+
     Returns:
-        Tuple containing the version and ISO-8601 last push date.
+        A configured Flask application.
     """
-    parser = configparser.ConfigParser()
-    loaded_files = parser.read(RELEASE_FILE, encoding="utf-8")
-    if not loaded_files:
-        raise ValueError("release.ini is missing")
-    version = parser.get("release", "version")
-    last_push_date = parser.get("release", "last_push_date")
-    if not version or not last_push_date:
-        raise ValueError("release.ini must contain version and last_push_date")
-    return version, last_push_date
+    application = application or _build_application()
+    app = Flask(
+        __name__,
+        static_folder=None,
+        template_folder=str(APP_ROOT / "templates"),
+    )
+    app.config["SPA_MANAGER_APPLICATION"] = application
+    app.extensions["spa_manager"] = application
 
-def main() -> None:
-    """Start the configured local web server."""
-    version, last_push_date = load_release_metadata()
+    @app.after_request
+    def add_security_headers(response: Response) -> Response:
+        """Apply common security headers to every Flask response."""
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("Referrer-Policy", "no-referrer")
+        response.headers.setdefault(
+            "Content-Security-Policy",
+            "default-src 'self'; style-src 'self'; script-src 'self'; "
+            "frame-ancestors 'none'",
+        )
+        return response
+
+    @app.errorhandler(400)
+    def bad_request(_error: object) -> tuple[str, int]:
+        """Render the user-facing bad-request page."""
+        return render_template("errors/400.html"), 400
+
+    @app.errorhandler(403)
+    def forbidden(_error: object) -> tuple[str, int]:
+        """Render the user-facing forbidden page."""
+        return render_template("errors/403.html"), 403
+
+    @app.errorhandler(404)
+    def page_not_found(_error: object) -> tuple[str, int]:
+        """Render the user-facing not-found page."""
+        return render_template("errors/404.html"), 404
+
+    @app.errorhandler(500)
+    def internal_server_error(error: object) -> tuple[str, int]:
+        """Render a generic server-error page and log its correlation ID."""
+        correlation_id = uuid.uuid4().hex[:8]
+        LOGGER.error(
+            "Internal Server Error: correlation_id=%s error=%s",
+            correlation_id,
+            error,
+        )
+        return render_template(
+            "errors/500.html",
+            correlation_id=correlation_id,
+        ), 500
+
+    @app.get("/static/<path:filename>")
+    def static_file(filename: str) -> Response:
+        """Serve static assets through Flask's secure file helper."""
+        return send_from_directory(STATIC_DIRECTORY, filename)
+
+    @app.route("/login", methods=("GET", "POST"))
+    def login() -> Response:
+        """Render or process login."""
+        views = SpaManagerViews(application)
+        if request.method == "GET":
+            views._serve_login("/login")
+        else:
+            views._login(_form_values())
+        return _response(views)
+
+    @app.route("/setup", methods=("GET", "POST"))
+    def setup() -> Response:
+        """Render or process first-administrator setup."""
+        views = SpaManagerViews(application)
+        if request.method == "GET":
+            views._serve_login("/setup")
+        else:
+            views._setup(_form_values())
+        return _response(views)
+
+    @app.get("/logout")
+    def logout() -> Response:
+        """End the current browser session."""
+        views = SpaManagerViews(application)
+        views._logout()
+        return _response(views)
+
+    @app.get("/")
+    @app.get("/dashboard")
+    @app.get("/health")
+    @login_required()
+    def application_page() -> Response:
+        """Render an authenticated application-level page."""
+        views = SpaManagerViews(application)
+        if request.path == "/health":
+            views._send_json({"status": "ok"})
+        else:
+            views._serve_dashboard(views._authenticated_username() or "")
+        return _response(views)
+
+    @app.get("/settings")
+    @protect_route(MANAGER)
+    def settings_page() -> Response:
+        """Render the administrator settings page."""
+        views = SpaManagerViews(application)
+        views._serve_settings()
+        return _response(views)
+
+    @app.get("/customers")
+    @login_required()
+    def customer_list() -> Response:
+        """Render the customer list."""
+        views = SpaManagerViews(application)
+        views._serve_customer_list()
+        return _response(views)
+
+    @app.get("/customers/new")
+    @protect_route(MANAGER)
+    def customer_new() -> Response:
+        """Render the new-customer form."""
+        views = SpaManagerViews(application)
+        views._serve_customer_form(None)
+        return _response(views)
+
+    @app.get("/customers/<record_id>")
+    @login_required()
+    def customer_detail(record_id: str) -> Response:
+        """Render a customer detail page."""
+        views = SpaManagerViews(application)
+        views._serve_customer_detail(record_id)
+        return _response(views)
+
+    @app.get("/customers/<record_id>/edit")
+    @protect_route(MANAGER)
+    def customer_edit(record_id: str) -> Response:
+        """Render the customer edit form."""
+        views = SpaManagerViews(application)
+        views._serve_customer_form(record_id)
+        return _response(views)
+
+    @app.post("/customers")
+    @app.post("/customers/save")
+    @protect_route(MANAGER)
+    def customer_save() -> Response:
+        """Create or update a customer."""
+        views = SpaManagerViews(application)
+        if _require_csrf(views):
+            views._save_customer(_form_values())
+        return _response(views)
+
+    @app.post("/customers/<record_id>/delete")
+    @protect_route(MANAGER)
+    def customer_delete(record_id: str) -> Response:
+        """Delete a customer after confirmation."""
+        views = SpaManagerViews(application)
+        if _require_csrf(views):
+            views._delete_record(
+                "customers",
+                record_id,
+                "/customers",
+                _form_values(),
+                "customer",
+            )
+        return _response(views)
+
+    @app.get("/properties")
+    @login_required()
+    def property_list() -> Response:
+        """Render the property list."""
+        views = SpaManagerViews(application)
+        views._serve_property_list(request.args.to_dict(flat=False))
+        return _response(views)
+
+    @app.get("/properties/new")
+    @protect_route(MANAGER)
+    def property_new() -> Response:
+        """Render the new-property form."""
+        views = SpaManagerViews(application)
+        views._serve_property_form(None, request.args.to_dict(flat=False))
+        return _response(views)
+
+    @app.get("/properties/<record_id>")
+    @login_required()
+    def property_detail(record_id: str) -> Response:
+        """Render a property detail page."""
+        views = SpaManagerViews(application)
+        views._serve_property_detail(record_id)
+        return _response(views)
+
+    @app.get("/properties/<record_id>/edit")
+    @protect_route(MANAGER)
+    def property_edit(record_id: str) -> Response:
+        """Render the property edit form."""
+        views = SpaManagerViews(application)
+        views._serve_property_form(record_id, request.args.to_dict(flat=False))
+        return _response(views)
+
+    @app.post("/properties")
+    @app.post("/properties/save")
+    @protect_route(MANAGER)
+    def property_save() -> Response:
+        """Create or update a property."""
+        views = SpaManagerViews(application)
+        if _require_csrf(views):
+            views._save_property(_form_values())
+        return _response(views)
+
+    @app.post("/properties/<record_id>/delete")
+    @protect_route(MANAGER)
+    def property_delete(record_id: str) -> Response:
+        """Delete a property after confirmation."""
+        views = SpaManagerViews(application)
+        if _require_csrf(views):
+            views._delete_record(
+                "properties",
+                record_id,
+                "/properties",
+                _form_values(),
+                "property",
+            )
+        return _response(views)
+
+    @app.get("/hot-tubs")
+    @login_required()
+    def hot_tub_list() -> Response:
+        """Render the hot-tub list."""
+        views = SpaManagerViews(application)
+        views._serve_hot_tub_list(request.args.to_dict(flat=False))
+        return _response(views)
+
+    @app.get("/hot-tubs/new")
+    @protect_route(MANAGER)
+    def hot_tub_new() -> Response:
+        """Render the new-hot-tub form."""
+        views = SpaManagerViews(application)
+        views._serve_hot_tub_form(None, request.args.to_dict(flat=False))
+        return _response(views)
+
+    @app.get("/hot-tubs/<record_id>")
+    @login_required()
+    def hot_tub_detail(record_id: str) -> Response:
+        """Render a hot-tub detail page."""
+        views = SpaManagerViews(application)
+        views._serve_hot_tub_detail(record_id)
+        return _response(views)
+
+    @app.get("/hot-tubs/<record_id>/edit")
+    @protect_route(MANAGER)
+    def hot_tub_edit(record_id: str) -> Response:
+        """Render the hot-tub edit form."""
+        views = SpaManagerViews(application)
+        views._serve_hot_tub_form(record_id, request.args.to_dict(flat=False))
+        return _response(views)
+
+    @app.post("/hot-tubs")
+    @app.post("/hot-tubs/save")
+    @protect_route(MANAGER)
+    def hot_tub_save() -> Response:
+        """Create or update a hot tub."""
+        views = SpaManagerViews(application)
+        if _require_csrf(views):
+            views._save_hot_tub(_form_values())
+        return _response(views)
+
+    @app.post("/hot-tubs/<record_id>/delete")
+    @protect_route(MANAGER)
+    def hot_tub_delete(record_id: str) -> Response:
+        """Delete a hot tub after confirmation."""
+        views = SpaManagerViews(application)
+        if _require_csrf(views):
+            views._delete_record(
+                "hot_tubs",
+                record_id,
+                "/hot-tubs",
+                _form_values(),
+                "hot tub",
+            )
+        return _response(views)
+
+    @app.get("/visits")
+    @login_required()
+    def visit_list() -> Response:
+        """Render the visit list."""
+        views = SpaManagerViews(application)
+        views._serve_visit_list(request.args.to_dict(flat=False))
+        return _response(views)
+
+    @app.get("/visits/new")
+    @login_required()
+    def visit_new() -> Response:
+        """Render the new-visit form."""
+        views = SpaManagerViews(application)
+        views._serve_visit_form(None, request.args.to_dict(flat=False))
+        return _response(views)
+
+    @app.get("/visits/<record_id>")
+    @login_required()
+    def visit_detail(record_id: str) -> Response:
+        """Render a visit detail page."""
+        views = SpaManagerViews(application)
+        views._serve_visit_detail(record_id)
+        return _response(views)
+
+    @app.get("/visits/<record_id>/edit")
+    @login_required()
+    def visit_edit(record_id: str) -> Response:
+        """Render the visit edit form."""
+        views = SpaManagerViews(application)
+        views._serve_visit_form(record_id, request.args.to_dict(flat=False))
+        return _response(views)
+
+    @app.post("/visits")
+    @app.post("/visits/save")
+    @login_required()
+    def visit_save() -> Response:
+        """Create or update a visit."""
+        views = SpaManagerViews(application)
+        if _require_csrf(views):
+            views._save_visit(_form_values())
+        return _response(views)
+
+    @app.post("/visits/<record_id>/delete")
+    @protect_route(MANAGER)
+    def visit_delete(record_id: str) -> Response:
+        """Delete a visit after confirmation."""
+        views = SpaManagerViews(application)
+        if _require_csrf(views):
+            views._delete_record(
+                "visits",
+                record_id,
+                "/visits",
+                _form_values(),
+                "visit",
+            )
+        return _response(views)
+
+    return app
+
+
+def _build_application() -> SpaManagerApplication:
+    """Build the dependency container from environment and config files."""
     settings = load_settings()
     settings.data_directory.mkdir(parents=True, exist_ok=True)
     secret_manager = SecretManager.create(
@@ -48,23 +387,49 @@ def main() -> None:
     repository = JsonRepository(settings.data_directory, secret_manager)
     session_store = SessionStore(settings.session_lifetime_seconds)
     service_prices = load_service_prices(settings.sku_file)
-    application = SpaManagerApplication(
+    return SpaManagerApplication(
         settings=settings,
         repository=repository,
         session_store=session_store,
         service_prices=service_prices,
     )
-    server = make_server(application)
+
+
+def main() -> None:
+    """Start the configured Flask development server."""
+    version, _last_push_date = load_release_metadata()
+    flask_app = create_app()
+    settings = flask_app.config["SPA_MANAGER_APPLICATION"].settings
     print(
         f"SpaManager {version} listening on http://{settings.host}:{settings.port}",
         flush=True,
     )
-    try:
-        server.serve_forever()
-    except KeyboardInterrupt:
-        print("\nSpaManager stopped.")
-    finally:
-        server.server_close()
+    flask_app.run(
+        host=settings.host,
+        port=settings.port,
+        debug=False,
+    )
+
+
+def _form_values() -> dict[str, list[str]]:
+    """Return submitted form values in the repository's expected shape."""
+    return request.form.to_dict(flat=False)
+
+
+def _require_csrf(views: SpaManagerViews) -> bool:
+    """Require a valid CSRF token for an authenticated mutation."""
+    if not views._valid_csrf(_form_values()):
+        views._send_error_page("Invalid or expired form. Please try again.")
+        return False
+    return True
+
+
+def _response(views: SpaManagerViews) -> Response:
+    """Return the response produced by a view method."""
+    if views.response is None:
+        raise RuntimeError("View did not produce a response")
+    return views.response
+
 
 if __name__ == "__main__":
     main()

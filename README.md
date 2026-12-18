@@ -1,6 +1,6 @@
 # Goobs Spa Manager
 
-JSON-backed CRM for spa, hot-tub, and water-fountain businesses.
+Flask-based, JSON-backed CRM for spa, hot-tub, and water-fountain businesses.
 
 
 The domain remains separate:
@@ -46,6 +46,28 @@ distribution package manager if `python3 -m venv` reports it is missing.
 
 After activating the virtual environment:
 
-```text
+```bash
 python app.py
 ```
+
+For a production WSGI server, use Gunicorn with one worker while sessions are
+stored in process memory:
+
+```bash
+gunicorn --workers 1 --bind 0.0.0.0:8080 "app:create_app()"
+```
+
+The application factory is exposed as `create_app()` in `app.py`.
+
+## Brand kit
+
+| Role | Color | Hex |
+|---|---|---|
+| Primary | Deep Teal | `#123534` |
+| Secondary | Sage Green | `#466a58` |
+| Tertiary | Warm Cream | `#fffefa` |
+
+- **Font:** Finlandica (sans-serif) for body and headings.
+- **Motto:** "Clear water, clear records."
+
+Values come from `static/styles.css`.

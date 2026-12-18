@@ -1,27 +1,22 @@
 #!/usr/bin/env python3
-"""
-HTTP application for the SpaManager MVP.
-"""
+"""View and domain orchestration helpers for the SpaManager Flask app."""
 
 from __future__ import annotations
 
 import configparser
 import html
+import json
 import math
-import os
 import re
 import secrets
 from http import HTTPStatus
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlencode, urlparse
+from urllib.parse import urlencode
 
-from blueprints import (
-    CUSTOMER_BLUEPRINT,
-    HOT_TUB_BLUEPRINT,
-    VISIT_BLUEPRINT,
-)
+from flask import Response, make_response, request
+from config import APP_ROOT, ApplicationSettings
 from spa_manager_security import (
+    MANAGER,
     SessionStore,
     hash_password,
     verify_password,
@@ -33,7 +28,6 @@ from spa_manager_storage import (
 
 APP_ROOT = Path(__file__).resolve().parent
 TEMPLATES_DIRECTORY = APP_ROOT / "templates"
-STATIC_DIRECTORY = APP_ROOT / "static"
 NOTE_MAX_LENGTH = 512
 TEMPLATE_HTML_KEYS = (
     "BUTTON",
@@ -95,25 +89,8 @@ US_STATES = (
     "SD", "TN", "TX", "UT", "VT", "VA", "WA", "WV", "WI", "WY",
 )
 
-class ApplicationSettings:
-    """Application configuration loaded from config.ini and environment variables."""
-
-    def __init__(
-        self,
-        host: str,
-        port: int,
-        data_directory: Path,
-        session_lifetime_seconds: int,
-        sku_file: Path,
-    ) -> None:
-        self.host = host
-        self.port = port
-        self.data_directory = data_directory
-        self.session_lifetime_seconds = session_lifetime_seconds
-        self.sku_file = sku_file
-
 class SpaManagerApplication:
-    """Hold application dependencies for HTTP handlers."""
+    """Hold application dependencies for Flask views."""
 
     def __init__(
         self,
@@ -126,62 +103,6 @@ class SpaManagerApplication:
         self.repository = repository
         self.session_store = session_store
         self.service_prices = service_prices
-
-def load_settings() -> ApplicationSettings:
-    """Load server, data, session, and SKU settings.
-    Returns:
-        Validated application settings.
-    Raises:
-        ValueError: If configured values are invalid.
-    """
-    parser = configparser.ConfigParser()
-    parser.read(APP_ROOT / "config.ini", encoding="utf-8")
-
-    host = os.environ.get("SPA_MANAGER_HOST", parser.get("server", "host", fallback="0.0.0.0"))
-    port_text = os.environ.get("SPA_MANAGER_PORT", parser.get("server", "port", fallback="8080"))
-    data_directory_text = os.environ.get(
-        "SPA_MANAGER_DATA_DIRECTORY",
-        parser.get("storage", "data_directory", fallback="data"),
-    )
-    session_minutes_text = os.environ.get(
-        "SPA_MANAGER_SESSION_MINUTES",
-        parser.get("security", "session_minutes", fallback="480"),
-    )
-
-    try:
-        port = int(port_text)
-        session_minutes = int(session_minutes_text)
-    except ValueError as error:
-        raise ValueError("SPA_MANAGER_PORT and SPA_MANAGER_SESSION_MINUTES must be integers") from error
-    if port < 1 or port > 65535:
-        raise ValueError("Server port must be between 1 and 65535")
-    if session_minutes < 1:
-        raise ValueError("Session lifetime must be positive")
-
-    data_directory = Path(data_directory_text)
-    if not data_directory.is_absolute():
-        data_directory = APP_ROOT / data_directory
-    return ApplicationSettings(
-        host=host,
-        port=port,
-        data_directory=data_directory,
-        session_lifetime_seconds=session_minutes * 60,
-        sku_file=APP_ROOT / "sku.ini",
-    )
-
-def load_service_prices(sku_file: Path) -> dict[str, str]:
-    """Load service prices from a KEY=VALUE SKU file."""
-    prices: dict[str, str] = {}
-    with sku_file.open("r", encoding="utf-8") as sku_stream:
-        for line in sku_stream:
-            stripped_line = line.strip()
-            if not stripped_line or stripped_line.startswith("#"):
-                continue
-            if "=" not in stripped_line:
-                raise ValueError(f"Invalid SKU line: {stripped_line}")
-            key, value = stripped_line.split("=", 1)
-            prices[key.strip()] = value.strip()
-    return prices
 
 NOTICE_MESSAGES = {
     "saved": "Record saved.",
@@ -196,95 +117,16 @@ NAV_ITEMS = (
     ("SETTINGS", "/settings"),
 )
 
-class SpaManagerHandler(BaseHTTPRequestHandler):
-    """Serve the JSON-backed SpaManager UI and mutations."""
+class SpaManagerViews:
+    """Render SpaManager pages and process Flask-backed form submissions."""
 
     application: SpaManagerApplication
-    server_version = "SpaManager/1.0"
+    response: Response | None
 
-    def do_GET(self) -> None:
-        """Handle read-only HTTP routes."""
-        parsed_url = urlparse(self.path)
-        path = parsed_url.path
-        query = parse_qs(parsed_url.query)
-
-        if path == "/static/styles.css":
-            self._serve_stylesheet()
-            return
-        if path == "/static/app.js":
-            self._serve_script()
-            return
-        if path in ("/login", "/setup"):
-            self._serve_login(path)
-            return
-        if path == "/logout":
-            self._logout()
-            return
-
-        username = self._authenticated_username()
-        if username is None:
-            self._redirect("/login")
-            return
-
-        if path in ("/", "/dashboard"):
-            self._serve_dashboard(username)
-        elif path == "/settings":
-            self._serve_settings()
-        elif CUSTOMER_BLUEPRINT.dispatch_get(self, path, query):
-            return
-        elif path == "/properties":
-            self._serve_property_list(query)
-        elif path == "/properties/new":
-            self._serve_property_form(None, query)
-        elif path.startswith("/properties/") and path.endswith("/edit"):
-            record_id = path.split("/")[2]
-            self._serve_property_form(record_id, query)
-        elif path.startswith("/properties/"):
-            record_id = path.split("/")[2]
-            self._serve_property_detail(record_id)
-        elif HOT_TUB_BLUEPRINT.dispatch_get(self, path, query):
-            return
-        elif VISIT_BLUEPRINT.dispatch_get(self, path, query):
-            return
-        elif path == "/health":
-            self._send_json({"status": "ok"})
-        else:
-            self._send_html(HTTPStatus.NOT_FOUND, self._page("Not found", "<p>Page not found.</p>"))
-
-    def do_POST(self) -> None:
-        """Handle authenticated form submissions and login setup."""
-        parsed_url = urlparse(self.path)
-        path = parsed_url.path
-        form = self._parse_post_form()
-
-        if path == "/login":
-            self._login(form)
-            return
-        if path == "/setup":
-            self._setup(form)
-            return
-
-        username = self._authenticated_username()
-        if username is None:
-            self._redirect("/login")
-            return
-        if not self._valid_csrf(form):
-            self._send_error_page("Invalid or expired form. Please try again.")
-            return
-
-        if CUSTOMER_BLUEPRINT.dispatch_post(self, path, form):
-            return
-        elif path in ("/properties/save", "/properties"):
-            self._save_property(form)
-        elif path.startswith("/properties/") and path.endswith("/delete"):
-            record_id = path.split("/")[2]
-            self._delete_record("properties", record_id, "/properties", form, "property")
-        elif HOT_TUB_BLUEPRINT.dispatch_post(self, path, form):
-            return
-        elif VISIT_BLUEPRINT.dispatch_post(self, path, form):
-            return
-        else:
-            self._send_html(HTTPStatus.NOT_FOUND, self._page("Not found", "<p>Action not found.</p>"))
+    def __init__(self, application: SpaManagerApplication) -> None:
+        """Initialize a view service for the current Flask request."""
+        self.application = application
+        self.response = None
 
     def _serve_login(self, path: str) -> None:
         """Serve login or first-admin setup."""
@@ -322,6 +164,7 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
             {
                 "username": username,
                 "password_hash": hash_password(password),
+                "role": MANAGER,
             },
         )
         self._login(form)
@@ -339,25 +182,32 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
             self._send_error_page("Invalid username or password.")
             return
         token, _ = self.application.session_store.create(username)
-        self.send_response(HTTPStatus.SEE_OTHER)
-        self.send_header(
-            "Set-Cookie",
-            f"spa_manager_session={token}; HttpOnly; SameSite=Lax; Path=/",
+        response = make_response("", HTTPStatus.SEE_OTHER)
+        response.set_cookie(
+            "spa_manager_session",
+            token,
+            httponly=True,
+            samesite="Lax",
+            secure=request.is_secure,
+            path="/",
         )
-        self.send_header("Location", "/dashboard")
-        self.end_headers()
+        response.headers["Location"] = "/dashboard"
+        self.response = response
 
     def _logout(self) -> None:
         """Delete the current browser session."""
         token = self._session_token()
         self.application.session_store.delete(token)
-        self.send_response(HTTPStatus.SEE_OTHER)
-        self.send_header(
-            "Set-Cookie",
-            "spa_manager_session=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0",
+        response = make_response("", HTTPStatus.SEE_OTHER)
+        response.delete_cookie(
+            "spa_manager_session",
+            httponly=True,
+            samesite="Lax",
+            secure=request.is_secure,
+            path="/",
         )
-        self.send_header("Location", "/login")
-        self.end_headers()
+        response.headers["Location"] = "/login"
+        self.response = response
 
     def _serve_dashboard(self, username: str) -> None:
         """Serve the dashboard and upcoming visit summary."""
@@ -453,10 +303,7 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
                     "NAME": _customer_display_name(customer),
                     "PHONE": str(customer.get("phone", "")),
                     "STATUS": str(
-                        customer.get(
-                            "lead_status",
-                            customer.get("status", ""),
-                        )
+                        customer.get("lead_status", "")
                     ),
                     "ID": str(customer["id"]),
                 },
@@ -498,8 +345,8 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
             ("Name", _customer_display_name(record)),
             ("Phone", str(record.get("phone", ""))),
             ("Email", str(record.get("email", ""))),
-            ("Preferred Contact Method", str(record.get("preferred_contact_method", record.get("preferred_contact", "")))),
-            ("Lead Status", str(record.get("lead_status", record.get("status", "")))),
+            ("Preferred Contact Method", str(record.get("preferred_contact_method", ""))),
+            ("Lead Status", str(record.get("lead_status", ""))),
             ("Referral Source", str(record.get("referral_source", ""))),
             ("Billing Preference", str(record.get("billing_preference", ""))),
             ("Start Date", str(record.get("start_date", ""))),
@@ -533,7 +380,7 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
             _option_html(option, referral_source == option)
             for option in REFERRAL_SOURCES
         )
-        lead_status = str(record.get("lead_status", record.get("status", "")))
+        lead_status = str(record.get("lead_status", ""))
         lead_status_options = "".join(
             _option_html(option, lead_status == option)
             for option in LEAD_STATUSES
@@ -544,11 +391,7 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
             for option in BILLING_PREFERENCES
         )
         preferred_contact_method = str(
-            record.get(
-                "preferred_contact_method",
-                record.get("preferred_contact", "Text"),
-            )
-            or "Text"
+            record.get("preferred_contact_method", "Text") or "Text"
         )
         preferred_contact_options = "".join(
             _option_html(option, preferred_contact_method == option)
@@ -694,7 +537,7 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
             ("Customer", customer_name),
             ("Site Nickname", str(record.get("site_nickname", ""))),
             ("Visit Frequency", str(record.get("visit_frequency", ""))),
-            ("Street Address", str(record.get("street_address", record.get("service_address", "")))),
+            ("Street Address", str(record.get("street_address", ""))),
             ("Street Address 2", str(record.get("street_address_2", ""))),
             ("City", str(record.get("city", ""))),
             ("State", str(record.get("state", "WA"))),
@@ -787,7 +630,7 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
             f"<input type=\"hidden\" name=\"id\" value=\"{html.escape(str(record.get('id', '')))}\">"
             f"<label>Customer<select name=\"customer_id\" required aria-describedby=\"validation-instructions\">{options}</select></label>"
             f"{_text_field('site_nickname', 'Site Nickname', str(record.get('site_nickname', '')))}"
-            f"{_text_field('street_address', 'Street Address', str(record.get('street_address', record.get('service_address', ''))), True, 'street-address')}"
+            f"{_text_field('street_address', 'Street Address', str(record.get('street_address', '')), True, 'street-address')}"
             f"{_text_field('street_address_2', 'Street Address 2', str(record.get('street_address_2', '')), False, 'address-line2')}"
             f"{_text_field('city', 'City', str(record.get('city', '')), True, 'address-level2')}"
             f"<label>State<select name=\"state\" required aria-describedby=\"validation-instructions\">{state_options}</select></label>"
@@ -841,13 +684,6 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
             "city": city,
             "state": state,
             "zip_code": zip_code,
-            "service_address": _full_property_address(
-                street_address,
-                street_address_2,
-                city,
-                state,
-                zip_code,
-            ),
             "access_code": _first(form, "access_code").strip(),
             "pets": pets_checked,
             "pets_note": _first(form, "pets_note").strip() if pets_checked else "",
@@ -983,11 +819,7 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
         if not default_property and properties:
             default_property = str(properties[0].get("id", ""))
         primary_sanitizer = str(
-            record.get(
-                "primary_sanitizer_type",
-                record.get("sanitizer_type", ""),
-            )
-            or ""
+            record.get("primary_sanitizer_type", "") or ""
         )
         primary_sanitizer_options = "".join(
             _option_html(option, primary_sanitizer == option)
@@ -1452,12 +1284,7 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
 
     def _session_token(self) -> str:
         """Return the session token from the request cookie."""
-        cookie_header = self.headers.get("Cookie", "")
-        for cookie_part in cookie_header.split(";"):
-            name, separator, value = cookie_part.strip().partition("=")
-            if separator and name == "spa_manager_session":
-                return value
-        return ""
+        return request.cookies.get("spa_manager_session", "")
 
     def _session(self) -> Optional[object]:
         """Return the live session object for CSRF checks."""
@@ -1474,18 +1301,6 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
             getattr(session, "csrf_token"),
         )
 
-    def _parse_post_form(self) -> dict[str, list[str]]:
-        """Parse a bounded URL-encoded form request."""
-        content_length_text = self.headers.get("Content-Length", "0")
-        try:
-            content_length = int(content_length_text)
-        except ValueError:
-            return {}
-        if content_length > 1_000_000:
-            return {}
-        request_body = self.rfile.read(content_length)
-        return parse_qs(request_body.decode("utf-8"), keep_blank_values=True)
-
     def _send_error_page(
         self,
         message: str,
@@ -1501,64 +1316,23 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
 
     def _send_json(self, payload: dict[str, object]) -> None:
         """Send a JSON response."""
-        import json
-
-        encoded_payload = json.dumps(payload).encode("utf-8")
-        self.send_response(HTTPStatus.OK)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(encoded_payload)))
-        self.send_header("X-Content-Type-Options", "nosniff")
-        self.end_headers()
-        self.wfile.write(encoded_payload)
-
-    def _serve_stylesheet(self) -> None:
-        """Serve the static stylesheet."""
-        stylesheet = STATIC_DIRECTORY / "styles.css"
-        if not stylesheet.exists():
-            self.send_error(HTTPStatus.NOT_FOUND)
-            return
-        encoded_stylesheet = stylesheet.read_bytes()
-        self.send_response(HTTPStatus.OK)
-        self.send_header("Content-Type", "text/css; charset=utf-8")
-        self.send_header("Content-Length", str(len(encoded_stylesheet)))
-        self.send_header("X-Content-Type-Options", "nosniff")
-        self.end_headers()
-        self.wfile.write(encoded_stylesheet)
-
-    def _serve_script(self) -> None:
-        """Serve the lightweight UI script."""
-        script = STATIC_DIRECTORY / "app.js"
-        if not script.exists():
-            self.send_error(HTTPStatus.NOT_FOUND)
-            return
-        encoded_script = script.read_bytes()
-        self.send_response(HTTPStatus.OK)
-        self.send_header("Content-Type", "application/javascript; charset=utf-8")
-        self.send_header("Content-Length", str(len(encoded_script)))
-        self.send_header("X-Content-Type-Options", "nosniff")
-        self.end_headers()
-        self.wfile.write(encoded_script)
-
-    def _send_html(self, status: HTTPStatus, body: str) -> None:
-        """Send an HTML response with basic security headers."""
-        encoded_body = body.encode("utf-8")
-        self.send_response(status)
-        self.send_header("Content-Type", "text/html; charset=utf-8")
-        self.send_header("Content-Length", str(len(encoded_body)))
-        self.send_header("X-Content-Type-Options", "nosniff")
-        self.send_header("Referrer-Policy", "no-referrer")
-        self.send_header(
-            "Content-Security-Policy",
-            "default-src 'self'; style-src 'self'; script-src 'self'; frame-ancestors 'none'",
+        self.response = make_response(
+            json.dumps(payload),
+            HTTPStatus.OK,
         )
-        self.end_headers()
-        self.wfile.write(encoded_body)
+        self.response.headers["Content-Type"] = "application/json"
+
+    def _send_html(self, status: HTTPStatus | int, body: str) -> None:
+        """Send an HTML response with basic security headers."""
+        response = make_response(body, status)
+        response.headers["Content-Type"] = "text/html; charset=utf-8"
+        self.response = response
 
     def _redirect(self, location: str) -> None:
         """Send a safe see-other redirect."""
-        self.send_response(HTTPStatus.SEE_OTHER)
-        self.send_header("Location", location)
-        self.end_headers()
+        response = make_response("", HTTPStatus.SEE_OTHER)
+        response.headers["Location"] = location
+        self.response = response
 
     def _load_template(self, template_name: str) -> str:
         """Load and render a public HTML template."""
@@ -1596,16 +1370,8 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
 
     def _page(self, title: str, content: str) -> str:
         """Render the authenticated application shell."""
-        template_path = TEMPLATES_DIRECTORY / "base.html"
-        if template_path.exists():
-            template = template_path.read_text(encoding="utf-8")
-        else:
-            template = (
-                "<!doctype html><html><head><meta charset=\"utf-8\"><title>{{TITLE}}</title>"
-                "<link rel=\"stylesheet\" href=\"/static/styles.css\"></head>"
-                "<body><main>{{CONTENT}}</main></body></html>"
-            )
-        current_path = urlparse(self.path).path
+        template = (TEMPLATES_DIRECTORY / "base.html").read_text(encoding="utf-8")
+        current_path = request.path
         for key, href in NAV_ITEMS:
             template = template.replace(
                 f"{{{{CURRENT_{key}}}}}",
@@ -1625,8 +1391,7 @@ class SpaManagerHandler(BaseHTTPRequestHandler):
 
     def _notice_html(self) -> str:
         """Render a whitelisted success notice from the query string."""
-        query = parse_qs(urlparse(self.path).query)
-        message = NOTICE_MESSAGES.get(_query_first(query, "notice"))
+        message = NOTICE_MESSAGES.get(request.args.get("notice", ""))
         if message is None:
             return ""
         return f"<p role=\"status\" class=\"notice\">{html.escape(message)}</p>"
@@ -1886,7 +1651,7 @@ def _number_field(
     )
 
 def _customer_display_name(customer: dict[str, object]) -> str:
-    """Return a customer display name with legacy JSON compatibility."""
+    """Return a customer display name."""
     first_name = str(customer.get("first_name", "")).strip()
     last_name = str(customer.get("last_name", "")).strip()
     if first_name or last_name:
@@ -1934,14 +1699,10 @@ def _customer_context_card(
         phone = str(customer.get("phone", "")).strip() or "Not set"
         email = str(customer.get("email", "")).strip() or "Not set"
         preferred_contact = str(
-            customer.get("preferred_contact_method")
-            or customer.get("preferred_contact")
-            or ""
+            customer.get("preferred_contact_method") or ""
         ).strip() or "Not set"
         lead_status = str(
-            customer.get("lead_status")
-            or customer.get("status")
-            or ""
+            customer.get("lead_status") or ""
         ).strip() or "Not set"
         billing_preference = str(
             customer.get("billing_preference", "")
@@ -1980,7 +1741,7 @@ def _property_display_address(prop: dict[str, object]) -> str:
             address_parts.append(city_state_zip)
         address = ", ".join(address_parts)
     else:
-        address = str(prop.get("service_address", "")).strip()
+        address = ""
     if site_nickname:
         return f"{site_nickname} — {address}" if address else site_nickname
     return address
@@ -2006,20 +1767,6 @@ def _hot_tub_display_name(tub: dict[str, object]) -> str:
         if part
     )
     return make_model or "Hot Tub"
-
-def _full_property_address(
-    street_address: str,
-    street_address_2: str,
-    city: str,
-    state: str,
-    zip_code: str,
-) -> str:
-    """Build a compatibility display string for legacy property consumers."""
-    address_lines = [street_address]
-    if street_address_2:
-        address_lines.append(street_address_2)
-    address_lines.append(" ".join(part for part in (city, state, zip_code) if part))
-    return ", ".join(part for part in address_lines if part)
 
 def _is_valid_phone(phone: str) -> bool:
     """Return whether a phone value contains 7 to 15 digits."""
@@ -2152,12 +1899,4 @@ def _delete_button(base_path: str, record_id: Optional[str]) -> str:
         "<button type=\"submit\" formmethod=\"post\" "
         f"formaction=\"{html.escape(base_path)}/{html.escape(record_id)}/delete\" "
         "class=\"danger\">Delete</button>"
-    )
-
-def make_server(application: SpaManagerApplication) -> ThreadingHTTPServer:
-    """Build a configured HTTP server."""
-    SpaManagerHandler.application = application
-    return ThreadingHTTPServer(
-        (application.settings.host, application.settings.port),
-        SpaManagerHandler,
     )

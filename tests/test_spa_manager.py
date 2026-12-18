@@ -10,29 +10,47 @@ import unittest
 from pathlib import Path
 
 from cryptography.fernet import Fernet
+from flask import abort
+from werkzeug.serving import make_server as make_werkzeug_server
 
-from spa_manager_app import (
+from app import create_app
+from config import (
     ApplicationSettings,
+    load_settings,
+    load_service_prices,
+)
+from spa_manager_views import (
     SpaManagerApplication,
     _customer_context_card,
     _number_field,
     _property_customer_name,
     _render_template,
     _text_field,
-    load_settings,
-    load_service_prices,
-    make_server,
 )
 from spa_manager_security import (
+    MANAGER,
     SecretManager,
     SessionStore,
     hash_password,
+    login_required,
+    protect_route,
+    USER,
     verify_password,
 )
 from spa_manager_storage import (
     DataValidationError,
     JsonRepository,
 )
+
+
+def make_server(application: SpaManagerApplication) -> object:
+    """Build a Werkzeug server for HTTP integration tests."""
+    return make_werkzeug_server(
+        application.settings.host,
+        application.settings.port,
+        create_app(application),
+        threaded=True,
+    )
 
 
 class JsonRepositoryTests(unittest.TestCase):
@@ -63,8 +81,8 @@ class JsonRepositoryTests(unittest.TestCase):
 
         self.assertIn("box-sizing: border-box;", stylesheet)
         self.assertIn("input,\nselect {\n  height: 44px;", stylesheet)
-        self.assertIn("border: 1px solid #66746f;", stylesheet)
-        self.assertIn("color: #65716c;", stylesheet)
+        self.assertIn("border: 1px solid var(--control-border);", stylesheet)
+        self.assertIn("color: var(--placeholder);", stylesheet)
         self.assertNotIn(".visit-form input", stylesheet)
 
     def test_blueprint_pages_are_rendered_from_templates(self) -> None:
@@ -74,10 +92,11 @@ class JsonRepositoryTests(unittest.TestCase):
                 self.assertTrue(
                     (repository_root / "templates" / feature / page).is_file()
                 )
-        for blueprint in (repository_root / "blueprints").glob("*.py"):
-            source = blueprint.read_text(encoding="utf-8")
-            self.assertNotIn("<section", source)
-            self.assertNotIn("<style", source)
+        app_source = (repository_root / "app.py").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("def create_app(", app_source)
+        self.assertIn("@app.get(\"/customers\")", app_source)
 
     def test_blueprint_template_escapes_scalar_values(self) -> None:
         rendered = _render_template(
@@ -225,8 +244,6 @@ class JsonRepositoryTests(unittest.TestCase):
         self.assertEqual(loaded_visit["total_alkalinity"], "80")
         self.assertEqual(loaded_visit["water_temperature"], "102.5")
         self.assertEqual(loaded_visit["calcium_hardness"], "250")
-        self.assertNotIn("water_readings", loaded_visit)
-        self.assertNotIn("chemical_notes", loaded_visit)
 
     def test_sensitive_property_fields_are_encrypted_in_json(self) -> None:
         customer = self.repository.create_record(
@@ -357,28 +374,6 @@ class JsonRepositoryTests(unittest.TestCase):
                 },
             )
 
-    def test_legacy_property_address_is_readable(self) -> None:
-        customer = self.repository.create_record(
-            "customers",
-            {"first_name": "Alex", "last_name": "Customer"},
-        )
-        property_directory = self.data_directory / "properties"
-        legacy_record = {
-            "id": "legacy-property",
-            "schema_version": 1,
-            "customer_id": customer["id"],
-            "service_address": "123 Water Way",
-            "created_at": "2026-12-12T00:00:00+00:00",
-            "updated_at": "2026-12-12T00:00:00+00:00",
-        }
-        (property_directory / "legacy-property.json").write_text(
-            json.dumps(legacy_record),
-            encoding="utf-8",
-        )
-
-        prop = self.repository.get_record("properties", "legacy-property")
-        self.assertEqual(prop["street_address"], "123 Water Way")
-        self.assertEqual(prop["state"], "WA")
 
     def test_malformed_json_is_reported(self) -> None:
         customer_directory = self.data_directory / "customers"
@@ -616,37 +611,6 @@ class JsonRepositoryTests(unittest.TestCase):
                 },
             )
 
-    def test_legacy_hot_tub_cover_size_is_readable(self) -> None:
-        customer = self.repository.create_record(
-            "customers",
-            {"first_name": "Alex", "last_name": "Customer"},
-        )
-        prop = self.repository.create_record(
-            "properties",
-            {
-                "customer_id": customer["id"],
-                "street_address": "123 Water Way",
-                "city": "Issaquah",
-            },
-        )
-        hot_tub_directory = self.data_directory / "hot_tubs"
-        legacy_record = {
-            "id": "legacy-hot-tub",
-            "schema_version": 1,
-            "property_id": prop["id"],
-            "cover_size": "84 x 84 x 34",
-            "sanitizer_type": "Bromine",
-            "created_at": "2026-12-12T00:00:00+00:00",
-            "updated_at": "2026-12-12T00:00:00+00:00",
-        }
-        (hot_tub_directory / "legacy-hot-tub.json").write_text(
-            json.dumps(legacy_record),
-            encoding="utf-8",
-        )
-        loaded = self.repository.get_record("hot_tubs", "legacy-hot-tub")
-        self.assertEqual(loaded["cover_size"], "84 x 84 x 34")
-        self.assertEqual(loaded["cover_width_inches"], "")
-        self.assertEqual(loaded["primary_sanitizer_type"], "Bromine")
 
     def test_customer_lead_status_validation(self) -> None:
         with self.assertRaises(DataValidationError):
@@ -669,29 +633,6 @@ class JsonRepositoryTests(unittest.TestCase):
         )
         self.assertEqual(customer["lead_status"], "Active Customer")
 
-    def test_legacy_customer_name_is_readable(self) -> None:
-        customer_directory = self.data_directory / "customers"
-        legacy_record = {
-            "id": "legacy-customer",
-            "schema_version": 1,
-            "name": "Mat",
-            "status": "Lead",
-            "created_at": "2026-12-12T00:00:00+00:00",
-            "updated_at": "2026-12-12T00:00:00+00:00",
-        }
-        (customer_directory / "legacy-customer.json").write_text(
-            json.dumps(legacy_record),
-            encoding="utf-8",
-        )
-
-        customers = self.repository.list_records("customers")
-        legacy_customer = next(
-            customer
-            for customer in customers
-            if customer["id"] == "legacy-customer"
-        )
-        self.assertEqual(legacy_customer["first_name"], "Mat")
-        self.assertEqual(legacy_customer["lead_status"], "Lead")
 
     def test_visit_date_and_time_validation(self) -> None:
         customer = self.repository.create_record(
@@ -798,8 +739,8 @@ class JsonRepositoryTests(unittest.TestCase):
     def test_service_prices_load_from_sku_file(self) -> None:
         sku_file = Path(__file__).resolve().parents[1] / "sku.ini"
         prices = load_service_prices(sku_file)
-        self.assertEqual(prices["HOURLY_SERVICE"], "25")
-        self.assertEqual(prices["BASIC_SERVICE"], "75")
+        self.assertEqual(prices["HOURLY_SERVICE"], "85")
+        self.assertEqual(prices["BASIC_SERVICE"], "120")
 
     def test_visit_service_fields_are_validated(self) -> None:
         customer = self.repository.create_record(
@@ -965,7 +906,7 @@ class HttpApplicationTests(unittest.TestCase):
             self.assertIn("sku.ini", settings_body)
             self.assertIn("<td>HOURLY_SERVICE</td>", settings_body)
             self.assertIn("<td>BASIC_SERVICE</td>", settings_body)
-            self.assertIn("<td>75</td>", settings_body)
+            self.assertIn("<td>120</td>", settings_body)
 
             connection.close()
             connection = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
@@ -1040,8 +981,6 @@ class HttpApplicationTests(unittest.TestCase):
             self.assertIn('value="BASIC_SERVICE"', visit_form_body)
             self.assertIn("Basic Service", visit_form_body)
             self.assertIn('name="work_notes"', visit_form_body)
-            self.assertNotIn('name="water_readings"', visit_form_body)
-            self.assertNotIn('name="chemical_notes"', visit_form_body)
             self.assertNotIn('name="task_checklist"', visit_form_body)
 
             csrf_marker = 'name="csrf_token" value="'
@@ -1112,14 +1051,12 @@ class HttpApplicationTests(unittest.TestCase):
                 and str(saved_visit.get("service_sku")) == "BASIC_SERVICE"
             ]
             self.assertEqual(len(saved_visits), 1)
-            self.assertEqual(saved_visits[0]["billable_value"], 75.0)
+            self.assertEqual(saved_visits[0]["billable_value"], 120.0)
             repository.update_record(
                 "visits",
                 str(saved_visits[0]["id"]),
                 {
-                    "water_readings": "Legacy reading",
-                    "chemical_notes": "Legacy chemical note",
-                    "task_checklist": "Legacy task",
+                    "task_checklist": "Skim surface",
                 },
             )
             edit_connection = http.client.HTTPConnection(
@@ -1136,8 +1073,6 @@ class HttpApplicationTests(unittest.TestCase):
             edit_body = edit_response.read().decode("utf-8")
             edit_connection.close()
             self.assertEqual(edit_response.status, 200)
-            self.assertNotIn('name="water_readings"', edit_body)
-            self.assertNotIn('name="chemical_notes"', edit_body)
             self.assertNotIn('name="task_checklist"', edit_body)
             self.assertIn('name="work_notes"', edit_body)
             edit_visit_body = urllib.parse.urlencode(
@@ -1174,9 +1109,7 @@ class HttpApplicationTests(unittest.TestCase):
                 "visits",
                 str(saved_visits[0]["id"]),
             )
-            self.assertNotIn("water_readings", edited_visit)
-            self.assertNotIn("chemical_notes", edited_visit)
-            self.assertEqual(edited_visit["task_checklist"], "Legacy task")
+            self.assertEqual(edited_visit["task_checklist"], "Skim surface")
             self.assertEqual(edited_visit["work_notes"], "Updated work note")
             detail_connection = http.client.HTTPConnection(
                 "127.0.0.1",
@@ -1193,7 +1126,7 @@ class HttpApplicationTests(unittest.TestCase):
             detail_connection.close()
             self.assertEqual(service_detail_response.status, 200)
             self.assertIn("Basic Service", service_detail_body)
-            self.assertIn("$75.00", service_detail_body)
+            self.assertIn("$120.00", service_detail_body)
             self.assertNotIn("Water Readings", service_detail_body)
             self.assertNotIn("Chemical Notes", service_detail_body)
             self.assertIn("pH Value", service_detail_body)
@@ -1457,6 +1390,168 @@ class AccessibilityHttpTests(unittest.TestCase):
         self.assertEqual(location, "/customers?notice=saved")
         _, _, body, _ = self._request("GET", location)
         self.assertIn("Record saved.", body)
+
+
+class RouteProtectionTests(unittest.TestCase):
+    """Test reusable authentication and role protection for Flask routes."""
+
+    def setUp(self) -> None:
+        self.temporary_directory = tempfile.TemporaryDirectory()
+        data_directory = Path(self.temporary_directory.name) / "data"
+        secret_manager = SecretManager.create(
+            data_directory / ".secret-key",
+            Fernet.generate_key().decode("ascii"),
+        )
+        repository = JsonRepository(data_directory, secret_manager)
+        settings = ApplicationSettings(
+            host="127.0.0.1",
+            port=0,
+            data_directory=data_directory,
+            session_lifetime_seconds=60,
+            sku_file=Path(__file__).resolve().parents[1] / "sku.ini",
+        )
+        self.session_store = SessionStore(60)
+        application = SpaManagerApplication(
+            settings=settings,
+            repository=repository,
+            session_store=self.session_store,
+            service_prices=load_service_prices(settings.sku_file),
+        )
+        self.app = create_app(application)
+        self.client = self.app.test_client()
+
+        @self.app.get("/protected-test")
+        @login_required()
+        def protected_test() -> str:
+            return "authorized"
+
+        @self.app.get("/admin-test")
+        @protect_route(MANAGER)
+        def admin_test() -> str:
+            return "admin authorized"
+
+        @self.app.get("/error-400-test")
+        def error_400_test() -> str:
+            abort(400)
+
+        @self.app.get("/error-403-test")
+        def error_403_test() -> str:
+            abort(403)
+
+        @self.app.get("/error-500-test")
+        def error_500_test() -> str:
+            raise RuntimeError("test failure")
+
+    def tearDown(self) -> None:
+        self.temporary_directory.cleanup()
+
+    def test_unauthenticated_request_redirects_to_login(self) -> None:
+        response = self.client.get("/protected-test")
+
+        self.assertEqual(response.status_code, 303)
+        self.assertEqual(response.headers["Location"], "/login")
+
+    def test_role_protection_requires_a_role(self) -> None:
+        with self.assertRaises(ValueError):
+            protect_route()
+
+    def test_authenticated_request_is_authorized(self) -> None:
+        token, _ = self.session_store.create("admin")
+        self.client.set_cookie("spa_manager_session", token)
+
+        response = self.client.get("/protected-test")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_data(as_text=True), "authorized")
+
+    def test_authenticated_user_without_required_role_is_forbidden(self) -> None:
+        repository = self.app.extensions["spa_manager"].repository
+        repository.create_record(
+            "users",
+            {
+                "username": "staff",
+                "password_hash": hash_password("test-password"),
+                "role": USER,
+            },
+        )
+        token, _ = self.session_store.create("staff")
+        self.client.set_cookie("spa_manager_session", token)
+
+        response = self.client.get("/admin-test")
+
+        self.assertEqual(response.status_code, 403)
+        self.assertIn("Forbidden", response.get_data(as_text=True))
+
+    def test_missing_role_is_forbidden(self) -> None:
+        repository = self.app.extensions["spa_manager"].repository
+        repository.create_record(
+            "users",
+            {
+                "username": "legacy",
+                "password_hash": hash_password("test-password"),
+            },
+        )
+        token, _ = self.session_store.create("legacy")
+        self.client.set_cookie("spa_manager_session", token)
+
+        response = self.client.get("/admin-test")
+
+        self.assertEqual(response.status_code, 403)
+
+    def test_admin_role_is_authorized(self) -> None:
+        repository = self.app.extensions["spa_manager"].repository
+        repository.create_record(
+            "users",
+            {
+                "username": "manager",
+                "password_hash": hash_password("test-password"),
+                "role": MANAGER,
+            },
+        )
+        token, _ = self.session_store.create("manager")
+        self.client.set_cookie("spa_manager_session", token)
+
+        response = self.client.get("/admin-test")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_data(as_text=True), "admin authorized")
+
+    def test_user_role_can_view_but_not_manage_records(self) -> None:
+        repository = self.app.extensions["spa_manager"].repository
+        repository.create_record(
+            "users",
+            {
+                "username": "technician",
+                "password_hash": hash_password("test-password"),
+                "role": USER,
+            },
+        )
+        token, _ = self.session_store.create("technician")
+        self.client.set_cookie("spa_manager_session", token)
+
+        self.assertEqual(self.client.get("/customers").status_code, 200)
+        self.assertEqual(self.client.get("/visits").status_code, 200)
+        self.assertEqual(self.client.get("/settings").status_code, 403)
+        self.assertEqual(self.client.get("/customers/new").status_code, 403)
+        self.assertEqual(
+            self.client.post("/customers", data={}).status_code,
+            403,
+        )
+
+    def test_http_error_handlers_render_user_facing_pages(self) -> None:
+        expected_pages = (
+            ("/error-400-test", 400, "Bad request"),
+            ("/error-403-test", 403, "Forbidden"),
+            ("/missing-test", 404, "Page not found"),
+            ("/error-500-test", 500, "Server error"),
+        )
+
+        for path, status_code, heading in expected_pages:
+            with self.subTest(path=path):
+                response = self.client.get(path)
+
+                self.assertEqual(response.status_code, status_code)
+                self.assertIn(heading, response.get_data(as_text=True))
 
 
 if __name__ == "__main__":

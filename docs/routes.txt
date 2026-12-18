@@ -1,0 +1,168 @@
+SpaManager routes
+=================
+
+The application uses a Flask application factory in app.py. Configuration is
+loaded by config.py, while JSON-backed domain and rendering helpers remain in
+spa_manager_views.py.
+
+Authentication
+--------------
+
+GET  /login
+     Render the login form. Redirects to /setup when no administrator exists.
+
+POST /login
+     Authenticate an existing administrator and redirect to /dashboard.
+
+GET  /setup
+     Render the first-administrator setup form. Redirects to /login after
+     setup has been completed.
+
+POST /setup
+     Create the first administrator and redirect to /login.
+
+GET  /logout
+     End the current session and redirect to /login.
+
+Application pages
+-----------------
+
+GET  /
+     Render the dashboard. Authenticated users only. Unauthenticated users
+     are redirected to /login.
+
+GET  /dashboard
+     Render the dashboard. Authenticated users only.
+
+GET  /settings
+     Render config.ini and sku.ini values. Administrators only.
+
+GET  /health
+     Return a JSON health response: {"status": "ok"}.
+
+Customers
+---------
+
+GET  /customers
+     Render the customer list.
+
+GET  /customers/new
+     Render the new-customer form. Administrators only.
+
+GET  /customers/<customer_id>
+     Render a customer detail page.
+
+GET  /customers/<customer_id>/edit
+     Render the edit-customer form. Administrators only.
+
+POST /customers
+POST /customers/save
+     Create or update a customer. Administrators only.
+
+POST /customers/<customer_id>/delete
+     Delete a customer. Administrators only.
+
+Properties
+----------
+
+GET  /properties
+     Render the property list. Optional query parameter:
+     customer_id=<customer_id>.
+
+GET  /properties/new
+     Render the new-property form. Optional query parameter:
+     customer_id=<customer_id>. Administrators only.
+
+GET  /properties/<property_id>
+     Render a property detail page.
+
+GET  /properties/<property_id>/edit
+     Render the edit-property form. Administrators only.
+
+POST /properties
+POST /properties/save
+     Create or update a property. Administrators only.
+
+POST /properties/<property_id>/delete
+     Delete a property. Administrators only.
+
+Hot tubs
+--------
+
+GET  /hot-tubs
+     Render the hot-tub list. Optional query parameter:
+     property_id=<property_id>.
+
+GET  /hot-tubs/new
+     Render the new-hot-tub form. Optional query parameter:
+     property_id=<property_id>. Administrators only.
+
+GET  /hot-tubs/<hot_tub_id>
+     Render a hot-tub detail page.
+
+GET  /hot-tubs/<hot_tub_id>/edit
+     Render the edit-hot-tub form. Administrators only.
+
+POST /hot-tubs
+POST /hot-tubs/save
+     Create or update a hot tub. Administrators only.
+
+POST /hot-tubs/<hot_tub_id>/delete
+     Delete a hot tub. Administrators only.
+
+Visits
+------
+
+GET  /visits
+     Render the visit list. Optional query parameter:
+     hot_tub_id=<hot_tub_id>.
+
+GET  /visits/new
+     Render the new-visit form. Optional query parameter:
+     hot_tub_id=<hot_tub_id>.
+
+GET  /visits/<visit_id>
+     Render a visit detail page.
+
+GET  /visits/<visit_id>/edit
+     Render the edit-visit form.
+
+POST /visits
+POST /visits/save
+     Create or update a visit.
+
+POST /visits/<visit_id>/delete
+     Delete a visit. Administrators only.
+
+Static resources
+----------------
+
+GET  /static/styles.css
+     Serve the shared HTML5/CSS3 stylesheet.
+
+GET  /static/app.js
+     Serve the shared browser JavaScript.
+
+Error responses
+---------------
+
+400, 403, 404, 500
+     Render a user-facing error page using the shared SpaManager styling.
+     Internal server errors include a correlation ID for support diagnostics.
+
+Route behavior
+--------------
+
+All application routes except /login, /setup, /logout, and the static
+resources require an authenticated session. The /health endpoint is also
+behind the authenticated application-route check. Users can view application
+records and create or edit visits, but only administrators can access
+settings or create, edit, or delete customers, properties, hot tubs, and
+visits. Mutating POST routes require the session's CSRF token. Missing user
+roles do not grant administrator access.
+
+Successful saves and deletes redirect with a whitelisted notice query value:
+
+     ?notice=saved
+     ?notice=deleted
+
