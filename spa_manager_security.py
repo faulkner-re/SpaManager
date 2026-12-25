@@ -158,12 +158,19 @@ class SessionStore:
         """Delete a session."""
         self._sessions.pop(token, None)
 
+    def delete_for_user(self, username: str) -> None:
+        """Delete every session belonging to a user."""
+        # Iterate over a snapshot: other request threads can change the dict.
+        for token, session in list(self._sessions.items()):
+            if session.username == username:
+                self.delete(token)
+
     def _remove_expired(self) -> None:
         """Remove expired sessions."""
         now = time.time()
         expired_tokens = [
             token
-            for token, session in self._sessions.items()
+            for token, session in list(self._sessions.items())
             if session.expires_at < now
         ]
         for token in expired_tokens:

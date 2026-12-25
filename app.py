@@ -147,6 +147,49 @@ def create_app(application: SpaManagerApplication | None = None) -> Flask:
         views._serve_settings()
         return _response(views)
 
+    @app.get("/users")
+    @protect_route(MANAGER)
+    def user_list() -> Response:
+        """Render the user list."""
+        views = SpaManagerViews(application)
+        views._serve_user_list()
+        return _response(views)
+
+    @app.get("/users/new")
+    @protect_route(MANAGER)
+    def user_new() -> Response:
+        """Render the new-user form."""
+        views = SpaManagerViews(application)
+        views._serve_user_form(None)
+        return _response(views)
+
+    @app.get("/users/<record_id>/edit")
+    @protect_route(MANAGER)
+    def user_edit(record_id: str) -> Response:
+        """Render the user edit form."""
+        views = SpaManagerViews(application)
+        views._serve_user_form(record_id)
+        return _response(views)
+
+    @app.post("/users")
+    @app.post("/users/save")
+    @protect_route(MANAGER)
+    def user_save() -> Response:
+        """Create or update a user."""
+        views = SpaManagerViews(application)
+        if _require_csrf(views):
+            views._save_user(_form_values())
+        return _response(views)
+
+    @app.post("/users/<record_id>/delete")
+    @protect_route(MANAGER)
+    def user_delete(record_id: str) -> Response:
+        """Delete a user after confirmation."""
+        views = SpaManagerViews(application)
+        if _require_csrf(views):
+            views._delete_user(record_id, _form_values())
+        return _response(views)
+
     @app.get("/customers")
     @login_required()
     def customer_list() -> Response:

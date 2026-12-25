@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% from "components/empty_row.html" import empty_row %}
+{% block title %}Users{% endblock %}
+{% block content %}
+<header class="list-heading">
+  <h1 id="page-title">Users</h1>
+  <a class="button" href="/users/new">Add user</a>
+</header>
+<div class="table-wrap">
+  <table>
+    <caption class="sr-only">Users</caption>
+    <thead>
+      <tr>
+        <th scope="col">Username</th>
+        <th scope="col">Role</th>
+        <th scope="col">Actions</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for user in users %}
+      <tr>
+        <td data-label="Username">{{ user.username }}{% if user.is_self %} (you){% endif %}</td>
+        <td data-label="Role">{{ user.role_label }}</td>
+        <td data-label="Actions"><a class="button secondary" href="/users/{{ user.id }}/edit" aria-label="Edit user: {{ user.username }}">Edit</a></td>
+      </tr>
+      {% else %}
+      {{ empty_row(3, "No users yet.") }}
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}
