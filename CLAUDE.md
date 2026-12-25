@@ -6,8 +6,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
-python -m pip install -r requirements.txt     # runtime: Flask, gunicorn, cryptography
-python app.py                                 # serves on config.ini host/port (default 0.0.0.0:8080)
+python -m pip install -r requirements.txt     # runtime: Flask, waitress, cryptography
+python app.py                                 # serves on config.ini host/port (default 127.0.0.1:5280)
 python -m unittest discover tests             # all tests (stdlib unittest, no pytest)
 python -m unittest tests.test_spa_manager.JsonRepositoryTests.<test_name>   # single test
 ```
@@ -21,7 +21,7 @@ Flask app with JSON file storage and Jinja2 templates. Keep dependencies minimal
 - `app.py` — Flask application factory `create_app()` and the routes. Wires settings, `SecretManager`, `JsonRepository`, `SessionStore`, and SKU prices into a `SpaManagerApplication`. Applies security headers and error pages. Version comes from `release.ini`.
 - `spa_manager_views.py` — `SpaManagerViews`: one method per page or action (`_serve_*`, `_save_*`). Each method builds plain data (dicts, lists, strings, booleans) and sends it with `_send_template`, which calls `flask.render_template`. Display-name helpers (`_customer_display_name`, `_property_display_address`, etc.) return text and live here too. Validation helpers (`_is_valid_*`) and the previous-visit prefill also live here.
 - `spa_manager_storage.py` — `JsonRepository`: file-backed persistence, per-entity normalization/validation (`_normalize_*_record`, `DataValidationError`), enum-like `frozenset` constants for allowed values.
-- `spa_manager_security.py` — `SecretManager` (Fernet encryption of sensitive fields, e.g. gate/lockbox codes), password hashing, `SessionStore`, and the route decorators `login_required` / `protect_route`.
+- `spa_manager_security.py` — `SecretManager` (Fernet encryption of sensitive fields, e.g. gate/lockbox codes), password hashing, `SessionStore`, `LoginThrottle`, and the route decorators `login_required` / `protect_route`. Sessions and throttle state are in memory, so run one process.
 - `templates/` — all HTML. `base.html` is the application layout (nav, `aria-current`, the notice, the `#validation-instructions` paragraph). Each page extends it and sets `{% block title %}` and `{% block content %}`. Pages live in `customers/`, `properties/`, `hot_tubs/`, `visits/`, `users/`, plus `dashboard.html`, `settings.html`, `error.html`, `delete_confirm.html`, `setup_complete.html`, and the standalone `login.html` and `setup.html`. `errors/` holds the HTTP error pages.
 - `templates/components/` — shared macros. `forms.html` holds every form control (`text_field`, `phone_field`, `email_field`, `date_field`, `time_field`, `number_field`, `password_field`, `text_area`, `simple_checkbox`, `checkbox_with_note`, `select_options`, `csrf_field`, `delete_button`). Other files hold `detail.html`, `summary_card.html`, `visit_summary.html`, `customer_context_card.html`, and `empty_row.html`.
 - `static/` holds vanilla JS (`app.js`) and `styles.css`.
@@ -46,7 +46,7 @@ Templates are rendered with Jinja2 autoescaping through `flask.render_template`.
 ### Configuration
 
 - `config.ini` (server/storage/security) can be overridden by env vars `SPA_MANAGER_HOST`, `_PORT`, `_DATA_DIRECTORY`, `_SESSION_MINUTES`.
-- `SPA_MANAGER_DATA_KEY` is the Fernet key; if unset, a key is created at `<data_directory>/.secret-key`. See `example_data/example_env` and `example_data/spa_manager.service`.
+- `SPA_MANAGER_DATA_KEY` is the Fernet key; if unset, a key is created at `<data_directory>/.secret-key`. See `example_data/example_env` and `example_data/spa_manager.service`. Production steps are in `README.md`.
 - `sku.ini` holds service prices as `KEY=VALUE`; never hardcode prices in templates or logic.
 - `release.ini` holds `version` and `last_push_date`, both required at startup.
 

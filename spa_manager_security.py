@@ -8,6 +8,7 @@ from __future__ import annotations
 import hashlib
 import os
 import secrets
+import threading
 import time
 from dataclasses import dataclass
 from functools import wraps
@@ -21,6 +22,8 @@ PASSWORD_ITERATIONS = 600_000
 SALT_BYTES = 16
 SESSION_BYTES = 32
 ENCRYPTED_VALUE_PREFIX = "encrypted:v1:"
+LOGIN_ATTEMPT_LIMIT = 10
+LOGIN_WINDOW_SECONDS = 15 * 60
 USER = "user"
 # Keep the persisted manager value compatible with existing administrator records.
 MANAGER = "admin"
@@ -175,6 +178,44 @@ class SessionStore:
         ]
         for token in expired_tokens:
             self._sessions.pop(token, None)
+
+
+class LoginThrottle:
+    """Limit failed logins per client address, in memory."""
+
+    def __init__(self) -> None:
+        self._attempts: dict[str, list[float]] = {}
+        self._lock = threading.Lock()
+
+    def allow(self, client: str) -> bool:
+        """Count one login attempt, or return False if the limit is reached.
+
+        The attempt is counted before the password is checked, so parallel
+        requests cannot exceed the limit. Call ``clear`` after a success.
+        """
+        now = time.monotonic()
+        with self._lock:
+            self._remove_expired(now)
+            attempts = self._attempts.setdefault(client, [])
+            if len(attempts) >= LOGIN_ATTEMPT_LIMIT:
+                return False
+            attempts.append(now)
+            return True
+
+    def clear(self, client: str) -> None:
+        """Forget a client's attempts."""
+        with self._lock:
+            self._attempts.pop(client, None)
+
+    def _remove_expired(self, now: float) -> None:
+        """Drop old attempts and clients with none left. Caller holds the lock."""
+        cutoff = now - LOGIN_WINDOW_SECONDS
+        for client, attempts in list(self._attempts.items()):
+            recent = [attempt for attempt in attempts if attempt > cutoff]
+            if recent:
+                self._attempts[client] = recent
+            else:
+                del self._attempts[client]
 
 
 def login_required() -> Callable[

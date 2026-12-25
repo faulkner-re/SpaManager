@@ -18,6 +18,7 @@ from config import APP_ROOT, ApplicationSettings
 from spa_manager_security import (
     MANAGER,
     USER,
+    LoginThrottle,
     SessionStore,
     hash_password,
     verify_password,
@@ -96,6 +97,7 @@ class SpaManagerApplication:
         self.repository = repository
         self.session_store = session_store
         self.service_prices = service_prices
+        self.login_throttle = LoginThrottle()
 
 NOTICE_MESSAGES = {
     "saved": "Record saved.",
@@ -156,6 +158,13 @@ class SpaManagerViews:
         """Authenticate a user and create a browser session."""
         username = _first(form, "username").strip()
         password = _first(form, "password")
+        client = request.remote_addr or ""
+        if not self.application.login_throttle.allow(client):
+            self._send_error_page(
+                "Too many failed login attempts. Try again in 15 minutes.",
+                HTTPStatus.TOO_MANY_REQUESTS,
+            )
+            return
         user = self.application.repository.find_user(username)
         if user is None:
             self._send_error_page("Invalid username or password.")
@@ -164,6 +173,7 @@ class SpaManagerViews:
         if not verify_password(password, encoded_hash):
             self._send_error_page("Invalid username or password.")
             return
+        self.application.login_throttle.clear(client)
         token, _ = self.application.session_store.create(username)
         response = make_response("", HTTPStatus.SEE_OTHER)
         response.set_cookie(

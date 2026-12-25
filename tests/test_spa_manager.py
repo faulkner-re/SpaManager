@@ -8,13 +8,14 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from cryptography.fernet import Fernet
 from flask import abort
 from jinja2 import Environment, FileSystemLoader
 from werkzeug.serving import make_server as make_werkzeug_server
 
-from app import create_app
+from app import create_app, main
 from config import (
     ApplicationSettings,
     load_settings,
@@ -27,6 +28,9 @@ from spa_manager_views import (
 )
 from spa_manager_security import (
     MANAGER,
+    LOGIN_ATTEMPT_LIMIT,
+    LOGIN_WINDOW_SECONDS,
+    LoginThrottle,
     SecretManager,
     SessionStore,
     hash_password,
@@ -931,7 +935,7 @@ class HttpApplicationTests(unittest.TestCase):
             self.assertIn("config.ini", settings_body)
             self.assertIn("<h3>server</h3>", settings_body)
             self.assertIn(">host</td>", settings_body)
-            self.assertIn(">0.0.0.0</td>", settings_body)
+            self.assertIn(">127.0.0.1</td>", settings_body)
             self.assertIn(">session_minutes</td>", settings_body)
             self.assertIn("sku.ini", settings_body)
             self.assertIn(">HOURLY_SERVICE</td>", settings_body)
@@ -1982,6 +1986,104 @@ class RouteProtectionTests(unittest.TestCase):
 
                 self.assertEqual(response.status_code, status_code)
                 self.assertIn(heading, response.get_data(as_text=True))
+
+
+class ServerTests(unittest.TestCase):
+    """Test server defaults and the waitress entry point."""
+
+    def test_default_host_and_port(self) -> None:
+        for config_file in (Path("missing.ini"), Path(__file__).resolve().parents[1] / "config.ini"):
+            settings = load_settings(config_file, environment={})
+
+            self.assertEqual((settings.host, settings.port), ("127.0.0.1", 5280))
+
+    def test_main_serves_with_waitress_behind_local_proxy(self) -> None:
+        flask_app = mock.MagicMock()
+        settings = flask_app.config["SPA_MANAGER_APPLICATION"].settings
+        settings.host, settings.port = "127.0.0.1", 5280
+        with mock.patch("app.create_app", return_value=flask_app), mock.patch(
+            "app.serve"
+        ) as serve, mock.patch("builtins.print"):
+            main()
+
+        serve.assert_called_once_with(
+            flask_app,
+            host="127.0.0.1",
+            port=5280,
+            trusted_proxy="127.0.0.1",
+            trusted_proxy_count=1,
+            trusted_proxy_headers={"x-forwarded-for", "x-forwarded-proto"},
+            clear_untrusted_proxy_headers=True,
+        )
+
+
+class LoginThrottleTests(unittest.TestCase):
+    """Test per-address login throttling."""
+
+    def setUp(self) -> None:
+        clock = mock.patch("spa_manager_security.time.monotonic", return_value=1000.0)
+        self.clock = clock.start()
+        self.addCleanup(clock.stop)
+
+    def _exhaust(self, throttle: LoginThrottle, client: str) -> None:
+        for _attempt in range(LOGIN_ATTEMPT_LIMIT):
+            self.assertTrue(throttle.allow(client))
+
+    def test_limit_is_per_client(self) -> None:
+        throttle = LoginThrottle()
+        self._exhaust(throttle, "192.0.2.1")
+
+        self.assertFalse(throttle.allow("192.0.2.1"))
+        self.assertTrue(throttle.allow("192.0.2.2"))
+
+    def test_attempts_expire_and_are_pruned(self) -> None:
+        throttle = LoginThrottle()
+        self._exhaust(throttle, "192.0.2.1")
+        self.clock.return_value += LOGIN_WINDOW_SECONDS
+
+        self.assertTrue(throttle.allow("192.0.2.2"))
+        self.assertEqual(list(throttle._attempts), ["192.0.2.2"])
+        self.assertTrue(throttle.allow("192.0.2.1"))
+
+    def test_login_returns_429_before_hashing_and_success_resets(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            data_directory = Path(temporary_directory)
+            secret_manager = SecretManager.create(data_directory / ".secret-key")
+            repository = JsonRepository(data_directory, secret_manager)
+            repository.create_record(
+                "users",
+                {
+                    "username": "admin",
+                    "password_hash": hash_password("test-password"),
+                    "role": MANAGER,
+                },
+            )
+            settings = load_settings(environment={})
+            application = SpaManagerApplication(
+                settings=settings,
+                repository=repository,
+                session_store=SessionStore(60),
+                service_prices={},
+            )
+            client = create_app(application).test_client()
+
+            def log_in(password: str) -> int:
+                form = {"username": "admin", "password": password}
+                status = client.post("/login", data=form).status_code
+                client.delete_cookie("spa_manager_session")
+                return status
+
+            with mock.patch("spa_manager_views.verify_password", return_value=False):
+                for _attempt in range(LOGIN_ATTEMPT_LIMIT - 1):
+                    self.assertEqual(log_in("wrong"), 400)
+            self.assertEqual(log_in("test-password"), 303)
+            with mock.patch(
+                "spa_manager_views.verify_password", return_value=False
+            ) as verify:
+                for _attempt in range(LOGIN_ATTEMPT_LIMIT):
+                    self.assertEqual(log_in("wrong"), 400)
+                self.assertEqual(log_in("test-password"), 429)
+                self.assertEqual(verify.call_count, LOGIN_ATTEMPT_LIMIT)
 
 
 if __name__ == "__main__":

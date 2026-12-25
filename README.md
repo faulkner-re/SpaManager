@@ -4,7 +4,7 @@ Introducing SpaManager!
 
 Simple Databaseless CRM custom built for small Pool/Spa/Hottub Service Businesses.
 
-Built on Python3 Flask with gunicorn. Meant to be host behind Caddy Web Server.
+Built on Python3 Flask with waitress. Meant to be hosted behind Caddy Web Server.
 
 Records link in the following order.
 
@@ -16,10 +16,104 @@ Records link in the following order.
 
 ![Visit_Record](docs/spa_man_visit_record.png)
 
-### Caddy Example
+## Production deployment
 
-```txt
-spa.example.org {
-    reverse_proxy localhost:5280
-}
+For one Linux host with systemd, Python 3 (with `venv`), Git, and [Caddy](https://caddyserver.com/docs/install). The app listens on `127.0.0.1:5280` only; Caddy provides HTTPS.
+
+1. Create the service user.
+
+   ```bash
+   sudo useradd --system --user-group --no-create-home --shell /usr/sbin/nologin spa_manager
+   ```
+
+2. Install the code, virtual environment, and directories. The code stays owned by root; the app can write only to `data`.
+
+   ```bash
+   sudo git clone https://github.com/faulkner-re/SpaManager /opt/spa_manager
+   cd /opt/spa_manager
+   sudo python3 -m venv .venv
+   sudo .venv/bin/python -m pip install -r requirements.txt
+   sudo install -d -m 700 -o spa_manager -g spa_manager data
+   sudo install -d -m 700 /var/backups/spa_manager
+   ```
+
+3. Create `.env` and generate the encryption key.
+
+   ```bash
+   sudo install -m 600 example_data/example_env .env
+   .venv/bin/python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+   sudoedit /opt/spa_manager/.env    # paste the key after SPA_MANAGER_DATA_KEY=
+   ```
+
+   **Save the key in a password manager.** It encrypts gate and lockbox codes, and backups do not include it. Without it those codes cannot be recovered. Never change it once data exists. If `SPA_MANAGER_DATA_KEY` is left empty, the app uses `data/.secret-key` instead (creating it if missing); then store a copy of that file.
+
+4. Install and start the service and the daily backup.
+
+   ```bash
+   sudo cp example_data/spa_manager.service example_data/spa_manager-backup.service example_data/spa_manager-backup.timer /etc/systemd/system/
+   sudo systemctl daemon-reload
+   sudo systemctl enable --now spa_manager spa_manager-backup.timer
+   sudo systemctl status spa_manager
+   ```
+
+5. **Before exposing the site,** create the first manager account. Whoever reaches `/setup` first owns the app. From your own computer, open an SSH tunnel:
+
+   ```bash
+   ssh -L 5280:127.0.0.1:5280 you@your-server
+   ```
+
+   Then browse to `http://localhost:5280/setup` and create the account.
+
+6. Point your DNS name at the server, add this to `/etc/caddy/Caddyfile`, and run `sudo systemctl reload caddy`.
+
+   ```txt
+   spa.example.org {
+       reverse_proxy localhost:5280
+   }
+   ```
+
+7. Firewall: allow only SSH, 80, and 443. Port 5280 must stay closed to the network. With `ufw`:
+
+   ```bash
+   sudo ufw allow OpenSSH
+   sudo ufw allow 80,443/tcp
+   sudo ufw enable
+   ```
+
+Restarting the service logs everyone out, because sessions are kept in memory. After 10 failed logins from one address within 15 minutes, further logins from it are refused until the window passes (a restart also clears this).
+
+### Updating
+
+```bash
+sudo systemctl start spa_manager-backup
+cd /opt/spa_manager
+sudo git pull --ff-only
+sudo .venv/bin/python -m pip install -r requirements.txt
+sudo cp example_data/spa_manager.service example_data/spa_manager-backup.service example_data/spa_manager-backup.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl restart spa_manager
 ```
+
+### Backup
+
+A timer writes `/var/backups/spa_manager/spa_manager-YYYY-MM-DD.tar.gz` daily and deletes archives older than 30 days. They are readable by root only. Copy them off the server regularly: a backup on the same disk does not survive losing the disk.
+
+```bash
+sudo systemctl start spa_manager-backup    # back up now
+sudo ls -l /var/backups/spa_manager
+```
+
+### Restore
+
+Replace `YYYY-MM-DD` with the archive date. The current data is moved aside, not deleted.
+
+```bash
+sudo systemctl stop spa_manager
+sudo mv /opt/spa_manager/data /opt/spa_manager/data.old
+sudo tar -xzf /var/backups/spa_manager/spa_manager-YYYY-MM-DD.tar.gz -C /opt/spa_manager
+sudo chown -R spa_manager:spa_manager /opt/spa_manager/data
+sudo chmod -R u=rwX,go= /opt/spa_manager/data
+sudo systemctl start spa_manager
+```
+
+`.env` must hold the same key that was in use when the backup was made. If you use the key file instead, copy your saved `.secret-key` into `data` before the `chown`. Once you have checked the restored records, delete `data.old`.
