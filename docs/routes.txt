@@ -35,7 +35,12 @@ GET  /dashboard
      Render the dashboard. Authenticated users only.
 
 GET  /settings
-     Render config.ini and sku.ini values. Administrators only.
+     Render the daily backup toggle and config.ini and sku.ini values.
+     Administrators only.
+
+POST /settings/backups
+     Turn daily backups on or off (backups=on or backups=off).
+     Administrators only.
 
 GET  /health
      Return a JSON health response: {"status": "ok"}.
@@ -165,4 +170,6 @@ Successful saves and deletes redirect with a whitelisted notice query value:
 
      ?notice=saved
      ?notice=deleted
+     ?notice=backups-on
+     ?notice=backups-off
 

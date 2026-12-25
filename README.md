@@ -103,6 +103,8 @@ sudo systemctl start spa_manager-backup    # back up now
 sudo ls -l /var/backups/spa_manager
 ```
 
+Managers can turn daily backups off and on in **Settings**. While they are off, systemd skips every run, **including the manual command above and the one in the update steps**, without reporting an error. Existing archives are kept. The timer itself stays active.
+
 ### Restore
 
 Replace `YYYY-MM-DD` with the archive date. The current data is moved aside, not deleted.
