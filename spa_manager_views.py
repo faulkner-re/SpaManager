@@ -8,14 +8,16 @@ import json
 import math
 import re
 import secrets
+import threading
 from http import HTTPStatus
 from pathlib import Path
 from urllib.parse import urlencode
 
-from flask import Response, make_response, render_template, request
+from flask import Response, abort, make_response, render_template, request
 from config import APP_ROOT, ApplicationSettings
 from spa_manager_security import (
     MANAGER,
+    USER,
     LoginThrottle,
     SessionStore,
     hash_password,
@@ -76,6 +78,11 @@ US_STATES = (
     "SD", "TN", "TX", "UT", "VT", "VA", "WA", "WV", "WI", "WY",
 )
 
+ROLE_LABELS = {MANAGER: "Manager", USER: "User"}
+# Serializes user changes so two request threads cannot both pass a check
+# (duplicate username, acting user is still a manager) and then both write.
+USER_WRITE_LOCK = threading.Lock()
+
 class SpaManagerApplication:
     """Hold application dependencies for Flask views."""
 
@@ -124,29 +131,27 @@ class SpaManagerViews:
 
     def _setup(self, form: dict[str, list[str]]) -> None:
         """Create the first local administrator."""
-        if self.application.repository.has_users():
-            self._send_template(HTTPStatus.CONFLICT, "setup_complete.html")
-            return
         username = _first(form, "username").strip()
         password = _first(form, "password")
-        confirmation = _first(form, "confirmation")
-        if len(username) < 3:
-            self._send_error_page("Username must contain at least 3 characters.")
-            return
-        if len(password) < 8:
-            self._send_error_page("Password must contain at least 8 characters.")
-            return
-        if password != confirmation:
-            self._send_error_page("Passwords do not match.")
-            return
-        self.application.repository.create_record(
-            "users",
-            {
-                "username": username,
-                "password_hash": hash_password(password),
-                "role": MANAGER,
-            },
-        )
+        with USER_WRITE_LOCK:
+            if self.application.repository.has_users():
+                self._send_template(HTTPStatus.CONFLICT, "setup_complete.html")
+                return
+            error = _username_error(username) or _password_error(
+                password,
+                _first(form, "confirmation"),
+            )
+            if error:
+                self._send_error_page(error)
+                return
+            self.application.repository.create_record(
+                "users",
+                {
+                    "username": username,
+                    "password_hash": hash_password(password),
+                    "role": MANAGER,
+                },
+            )
         self._login(form)
 
     def _login(self, form: dict[str, list[str]]) -> None:
@@ -241,6 +246,165 @@ class SpaManagerViews:
             config_sections=config_sections,
             sku_prices=sorted(self.application.service_prices.items()),
         )
+
+    def _serve_user_list(self) -> None:
+        """Serve the user list."""
+        actor = self._require_manager()
+        users = [
+            {
+                **_user_summary(user),
+                "is_self": user["id"] == actor["id"],
+            }
+            for user in self.application.repository.list_records("users")
+        ]
+        users.sort(key=lambda user: str(user["username"]).casefold())
+        self._send_template(HTTPStatus.OK, "users/list.html", users=users)
+
+    def _serve_user_form(self, record_id: Optional[str]) -> None:
+        """Serve the create or edit user form."""
+        actor = self._require_manager()
+        user = None
+        if record_id:
+            user = self._find_user_by_id(record_id)
+            if user is None:
+                self._send_error_page("User not found.", HTTPStatus.NOT_FOUND)
+                return
+        role = str(user.get("role", "")) if user else USER
+        self._send_template(
+            HTTPStatus.OK,
+            "users/form.html",
+            heading="Edit user" if user else "Add user",
+            csrf_token=self._csrf_token(),
+            user=_user_summary(user) if user else None,
+            is_self=bool(user) and user["id"] == actor["id"],
+            # A bad or missing stored role falls back to the least privileged one.
+            role=role if role in ROLE_LABELS else USER,
+            role_options=list(ROLE_LABELS.items()),
+        )
+
+    def _save_user(self, form: dict[str, list[str]]) -> None:
+        """Create a user, or change a user's role and password."""
+        record_id = _first(form, "id").strip()
+        with USER_WRITE_LOCK:
+            actor = self._require_manager()
+            if record_id:
+                self._update_user(actor, record_id, form)
+            else:
+                self._create_user(form)
+
+    def _create_user(self, form: dict[str, list[str]]) -> None:
+        """Create a user. The caller holds USER_WRITE_LOCK."""
+        username = _first(form, "username").strip()
+        password = _first(form, "password")
+        error = _username_error(username) or _password_error(
+            password,
+            _first(form, "confirmation"),
+        )
+        if error:
+            self._send_error_page(error)
+            return
+        taken = {
+            str(user.get("username", "")).casefold()
+            for user in self.application.repository.list_records("users")
+        }
+        if username.casefold() in taken:
+            self._send_error_page("That username is already taken.")
+            return
+        try:
+            self.application.repository.create_record(
+                "users",
+                {
+                    "username": username,
+                    "password_hash": hash_password(password),
+                    "role": _first(form, "role"),
+                },
+            )
+        except DataValidationError as error:
+            self._send_error_page(str(error))
+            return
+        self._redirect(_with_notice("/users", "saved"))
+
+    def _update_user(
+        self,
+        actor: dict[str, object],
+        record_id: str,
+        form: dict[str, list[str]],
+    ) -> None:
+        """Apply a role change or password reset. The caller holds USER_WRITE_LOCK."""
+        user = self._find_user_by_id(record_id)
+        if user is None:
+            self._send_error_page("User not found.", HTTPStatus.NOT_FOUND)
+            return
+        role = _first(form, "role")
+        changes: dict[str, object] = {}
+        if user["id"] != actor["id"]:
+            changes["role"] = role
+        elif role and role != actor["role"]:
+            self._send_error_page("You cannot change your own role.")
+            return
+        password = _first(form, "password")
+        confirmation = _first(form, "confirmation")
+        if password or confirmation:
+            error = _password_error(password, confirmation)
+            if error:
+                self._send_error_page(error)
+                return
+            changes["password_hash"] = hash_password(password)
+        try:
+            self.application.repository.update_record("users", record_id, changes)
+        except (DataValidationError, KeyError) as error:
+            self._send_error_page(str(error))
+            return
+        if "password_hash" in changes:
+            self.application.session_store.delete_for_user(str(user["username"]))
+        self._redirect(_with_notice("/users", "saved"))
+
+    def _delete_user(self, record_id: str, form: dict[str, list[str]]) -> None:
+        """Delete another user after confirmation and end their sessions."""
+        with USER_WRITE_LOCK:
+            actor = self._require_manager()
+            user = self._find_user_by_id(record_id)
+            if user is None:
+                self._send_error_page("User not found.", HTTPStatus.NOT_FOUND)
+                return
+            if user["id"] == actor["id"]:
+                self._send_error_page("You cannot delete your own account.")
+                return
+            self._delete_record(
+                "users",
+                record_id,
+                "/users",
+                form,
+                "user",
+                cancel_path=f"/users/{record_id}/edit",
+            )
+            if self._find_user_by_id(record_id) is None:
+                self.application.session_store.delete_for_user(str(user["username"]))
+
+    def _find_user_by_id(self, record_id: str) -> Optional[dict[str, object]]:
+        """Find a user by exact record ID.
+
+        A file lookup by ID would ignore case on some filesystems, which would
+        let a re-cased ID slip past the self-protection checks.
+        """
+        for user in self.application.repository.list_records("users"):
+            if user["id"] == record_id:
+                return user
+        return None
+
+    def _current_user(self) -> Optional[dict[str, object]]:
+        """Return the user record behind the live session."""
+        username = self._authenticated_username()
+        if username is None:
+            return None
+        return self.application.repository.find_user(username)
+
+    def _require_manager(self) -> dict[str, object]:
+        """Return the acting user, aborting with 403 unless still a manager."""
+        user = self._current_user()
+        if user is None or user.get("role") != MANAGER:
+            abort(403)
+        return user
 
     def _serve_customer_list(self) -> None:
         """Serve the customer list."""
@@ -1027,10 +1191,16 @@ class SpaManagerViews:
         redirect_path: str,
         form: dict[str, list[str]],
         entity_label: str,
+        cancel_path: str = "",
     ) -> None:
         """Delete a record after explicit confirmation, protecting child relationships."""
         if _first(form, "confirm_delete") != "yes":
-            self._serve_delete_confirmation(record_id, redirect_path, entity_label)
+            self._serve_delete_confirmation(
+                record_id,
+                redirect_path,
+                entity_label,
+                cancel_path or f"{redirect_path}/{record_id}",
+            )
             return
         try:
             self.application.repository.delete_record(entity_name, record_id)
@@ -1044,6 +1214,7 @@ class SpaManagerViews:
         record_id: str,
         redirect_path: str,
         entity_label: str,
+        cancel_path: str,
     ) -> None:
         """Ask the user to confirm a destructive delete before submitting it."""
         if self._session() is None:
@@ -1055,6 +1226,7 @@ class SpaManagerViews:
             entity_label=entity_label,
             record_id=record_id,
             redirect_path=redirect_path,
+            cancel_path=cancel_path,
             csrf_token=self._csrf_token(),
         )
 
@@ -1116,6 +1288,9 @@ class SpaManagerViews:
             **context: Plain data passed to the template. Jinja escapes it.
         """
         context.setdefault("notice", _notice_message())
+        # Only hides controls; protect_route is what enforces the role.
+        user = self._current_user()
+        context["is_manager"] = user is not None and user.get("role") == MANAGER
         response = make_response(render_template(template_name, **context), status)
         response.headers["Content-Type"] = "text/html; charset=utf-8"
         self.response = response
@@ -1140,6 +1315,28 @@ class SpaManagerViews:
 def _notice_message() -> Optional[str]:
     """Return the whitelisted success notice named by the query string, if any."""
     return NOTICE_MESSAGES.get(request.args.get("notice", ""))
+
+def _username_error(username: str) -> str:
+    """Return why a new username is unacceptable, or an empty string."""
+    if len(username) < 3:
+        return "Username must contain at least 3 characters."
+    return ""
+
+def _password_error(password: str, confirmation: str) -> str:
+    """Return why a new password is unacceptable, or an empty string."""
+    if len(password) < 8:
+        return "Password must contain at least 8 characters."
+    if password != confirmation:
+        return "Passwords do not match."
+    return ""
+
+def _user_summary(user: dict[str, object]) -> dict[str, str]:
+    """Return the only user fields templates may see."""
+    return {
+        "id": str(user["id"]),
+        "username": str(user.get("username", "")),
+        "role_label": ROLE_LABELS.get(str(user.get("role", "")), "Not set"),
+    }
 
 def _option_pairs(values: tuple[str, ...]) -> list[tuple[str, str]]:
     """Return (value, label) pairs where the label is the value itself."""

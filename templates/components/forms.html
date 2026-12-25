@@ -16,6 +16,11 @@
 <label>{{ label }}<input type="email" name="{{ name }}" value="{{ value }}" autocomplete="email"></label>
 {%- endmacro %}
 
+{# Never takes a value, so a password is never filled back into the page. #}
+{% macro password_field(name, label, required=False) -%}
+<label>{{ label }}<input type="password" name="{{ name }}" autocomplete="new-password" minlength="8"{% if required %} required{% endif %}></label>
+{%- endmacro %}
+
 {% macro date_field(name, label, value, required=False) -%}
 <label>{{ label }}<input type="date" name="{{ name }}" value="{{ value }}"{% if required %} required{% endif %}></label>
 {%- endmacro %}

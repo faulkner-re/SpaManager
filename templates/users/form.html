@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% from "components/forms.html" import csrf_field, text_field, password_field, select_options, delete_button %}
+{% block title %}User{% endblock %}
+{% block content %}
+<header class="list-heading"><h1 id="page-title">{{ heading }}</h1></header>
+<form method="post" action="/users/save" class="form-grid">
+  {{ csrf_field(csrf_token) }}
+  {% if user %}
+  <input type="hidden" name="id" value="{{ user.id }}">
+  {# No name attribute: the username cannot change, so it is not submitted. #}
+  <label>Username<input type="text" value="{{ user.username }}" autocomplete="username" readonly></label>
+  {% else %}
+  {{ text_field("username", "Username (at least 3 characters)", "", True, "off") }}
+  {% endif %}
+  {% if is_self %}
+  <p>Role: {{ user.role_label }}. You cannot change your own role.</p>
+  {% else %}
+  <label>Role<select name="role">{{ select_options(role_options, role) }}</select></label>
+  {% endif %}
+  {% if user %}
+  {{ password_field("password", "New password (at least 8 characters, blank keeps the current one)") }}
+  {{ password_field("confirmation", "Confirm new password") }}
+  <p>Changing the password signs this user out.</p>
+  {% else %}
+  {{ password_field("password", "Password (at least 8 characters)", True) }}
+  {{ password_field("confirmation", "Confirm password", True) }}
+  {% endif %}
+  <div class="form-actions">
+    <button type="submit">Save user</button>
+    <a class="button secondary" href="/users">Cancel</a>
+    {% if user and not is_self %}{{ delete_button("/users", user.id) }}{% endif %}
+  </div>
+</form>
+{% endblock %}

@@ -21,14 +21,23 @@ Flask app with JSON file storage and Jinja2 templates. Keep dependencies minimal
 - `app.py` — Flask application factory `create_app()` and the routes. Wires settings, `SecretManager`, `JsonRepository`, `SessionStore`, and SKU prices into a `SpaManagerApplication`. Applies security headers and error pages. Version comes from `release.ini`.
 - `spa_manager_views.py` — `SpaManagerViews`: one method per page or action (`_serve_*`, `_save_*`). Each method builds plain data (dicts, lists, strings, booleans) and sends it with `_send_template`, which calls `flask.render_template`. Display-name helpers (`_customer_display_name`, `_property_display_address`, etc.) return text and live here too. Validation helpers (`_is_valid_*`) and the previous-visit prefill also live here.
 - `spa_manager_storage.py` — `JsonRepository`: file-backed persistence, per-entity normalization/validation (`_normalize_*_record`, `DataValidationError`), enum-like `frozenset` constants for allowed values.
-- `spa_manager_security.py` — `SecretManager` (Fernet encryption of sensitive fields, e.g. gate/lockbox codes), password hashing, `SessionStore`, `LoginThrottle`. Sessions and throttle state are in memory, so run one process.
-- `templates/` — all HTML. `base.html` is the application layout (nav, `aria-current`, the notice, the `#validation-instructions` paragraph). Each page extends it and sets `{% block title %}` and `{% block content %}`. Pages live in `customers/`, `properties/`, `hot_tubs/`, `visits/`, plus `dashboard.html`, `settings.html`, `error.html`, `delete_confirm.html`, `setup_complete.html`, and the standalone `login.html` and `setup.html`. `errors/` holds the HTTP error pages.
-- `templates/components/` — shared macros. `forms.html` holds every form control (`text_field`, `phone_field`, `email_field`, `date_field`, `time_field`, `number_field`, `text_area`, `simple_checkbox`, `checkbox_with_note`, `select_options`, `csrf_field`, `delete_button`). Other files hold `detail.html`, `summary_card.html`, `visit_summary.html`, `customer_context_card.html`, and `empty_row.html`.
+- `spa_manager_security.py` — `SecretManager` (Fernet encryption of sensitive fields, e.g. gate/lockbox codes), password hashing, `SessionStore`, `LoginThrottle`, and the route decorators `login_required` / `protect_route`. Sessions and throttle state are in memory, so run one process.
+- `templates/` — all HTML. `base.html` is the application layout (nav, `aria-current`, the notice, the `#validation-instructions` paragraph). Each page extends it and sets `{% block title %}` and `{% block content %}`. Pages live in `customers/`, `properties/`, `hot_tubs/`, `visits/`, `users/`, plus `dashboard.html`, `settings.html`, `error.html`, `delete_confirm.html`, `setup_complete.html`, and the standalone `login.html` and `setup.html`. `errors/` holds the HTTP error pages.
+- `templates/components/` — shared macros. `forms.html` holds every form control (`text_field`, `phone_field`, `email_field`, `date_field`, `time_field`, `number_field`, `password_field`, `text_area`, `simple_checkbox`, `checkbox_with_note`, `select_options`, `csrf_field`, `delete_button`). Other files hold `detail.html`, `summary_card.html`, `visit_summary.html`, `customer_context_card.html`, and `empty_row.html`.
 - `static/` holds vanilla JS (`app.js`) and `styles.css`.
 
 ### Template rendering
 
 Templates are rendered with Jinja2 autoescaping through `flask.render_template`. Values from records are escaped with plain `{{ value }}`. Do not use `Markup`, `|safe`, or HTML strings built in Python. Every HTML response goes through `_send_template`. Form controls come from the macros in `templates/components/forms.html`, so the attributes (`required`, `aria-describedby`, `pattern`, `autocomplete`, `data-*`) stay consistent. The note length limit `NOTE_MAX_LENGTH` comes from `spa_manager_storage` and reaches templates as a Jinja global set in `app.py`. Styles belong in `static/styles.css`, not inline `style=` attributes, because the CSP is `style-src 'self'`.
+
+### Roles
+
+- Two roles, in `USER_ROLES`: `MANAGER` (persisted as `"admin"`, shown as "Manager") and `USER` ("User"). Routes are the security boundary.
+- `JsonRepository` rejects a bad role on write, not on read, so one bad user file cannot block every login. Such a user gets 403 until a manager repairs it.
+- `/users` is manager only. Usernames are fixed after creation and unique ignoring case. Managers cannot delete themselves or change their own role.
+- Change users only under `USER_WRITE_LOCK` in `spa_manager_views.py`. A password reset or delete ends that user's sessions.
+- Never pass `password_hash` to a template; use `_user_summary`.
+- `_send_template` sets `is_manager`. Wrap every link or button that leads to a manager route in `{% if is_manager %}`. Pages rendered without it (errors) count as not a manager. `detail_page` shows Edit only when given an edit path. `USER` keeps visit Add and Edit.
 
 ### Domain model
 

@@ -27,6 +27,7 @@ LOGIN_WINDOW_SECONDS = 15 * 60
 USER = "user"
 # Keep the persisted manager value compatible with existing administrator records.
 MANAGER = "admin"
+USER_ROLES = frozenset({USER, MANAGER})
 
 ViewParameters = ParamSpec("ViewParameters")
 ViewResult = TypeVar("ViewResult")
@@ -160,12 +161,19 @@ class SessionStore:
         """Delete a session."""
         self._sessions.pop(token, None)
 
+    def delete_for_user(self, username: str) -> None:
+        """Delete every session belonging to a user."""
+        # Iterate over a snapshot: other request threads can change the dict.
+        for token, session in list(self._sessions.items()):
+            if session.username == username:
+                self.delete(token)
+
     def _remove_expired(self) -> None:
         """Remove expired sessions."""
         now = time.time()
         expired_tokens = [
             token
-            for token, session in self._sessions.items()
+            for token, session in list(self._sessions.items())
             if session.expires_at < now
         ]
         for token in expired_tokens:
@@ -214,29 +222,12 @@ def login_required() -> Callable[
     [Callable[ViewParameters, ViewResult]],
     Callable[ViewParameters, ViewResult],
 ]:
-    """Create a decorator that requires an authenticated browser session.
+    """Create a decorator that requires a signed-in user with any valid role.
 
     Returns:
-        A decorator that redirects unauthenticated requests to ``/login``.
+        ``protect_route`` allowing every role in ``USER_ROLES``.
     """
-
-    def decorator(
-        view: Callable[ViewParameters, ViewResult],
-    ) -> Callable[ViewParameters, ViewResult]:
-        @wraps(view)
-        def protected_view(
-            *args: ViewParameters.args,
-            **kwargs: ViewParameters.kwargs,
-        ) -> ViewResult:
-            application = current_app.extensions["spa_manager"]
-            token = request.cookies.get("spa_manager_session", "")
-            if application.session_store.get(token) is None:
-                return redirect("/login", code=303)  # type: ignore[return-value]
-            return view(*args, **kwargs)
-
-        return protected_view
-
-    return decorator
+    return protect_route(*USER_ROLES)
 
 
 def protect_route(
@@ -252,8 +243,9 @@ def protect_route(
             one of the roles is authorized.
 
     Returns:
-        A decorator that redirects unauthenticated requests to ``/login`` and
-        aborts with 403 for authenticated users without an allowed role.
+        A decorator that redirects to ``/login`` without a session or when the
+        session's user no longer exists, and aborts with 403 for users without
+        an allowed role.
 
     Raises:
         ValueError: If no roles are provided.
@@ -276,8 +268,11 @@ def protect_route(
             if session is None:
                 return redirect("/login", code=303)  # type: ignore[return-value]
             user = application.repository.find_user(session.username)
-            role = str(user.get("role", "")) if user else ""
-            if role not in allowed_roles:
+            if user is None:
+                # Drop the session, or /login would bounce back to /dashboard forever.
+                application.session_store.delete(token)
+                return redirect("/login", code=303)  # type: ignore[return-value]
+            if str(user.get("role", "")) not in allowed_roles:
                 abort(403)
             return view(*args, **kwargs)
 

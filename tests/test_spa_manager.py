@@ -756,6 +756,14 @@ class JsonRepositoryTests(unittest.TestCase):
             self.repository.get_record("properties", str(prop["id"]))
         )
 
+    def test_user_role_is_required_and_known_on_write(self) -> None:
+        user = {"username": "staff", "password_hash": hash_password("test-password")}
+        for bad_role in ({}, {"role": ""}, {"role": "owner"}, {"role": ["admin"]}):
+            with self.subTest(bad_role=bad_role):
+                with self.assertRaises(DataValidationError):
+                    self.repository.create_record("users", {**user, **bad_role})
+        self.assertFalse(self.repository.has_users())
+
     def test_password_hash_round_trip(self) -> None:
         password_hash = hash_password("test-password")
         self.assertTrue(verify_password("test-password", password_hash))
@@ -1433,6 +1441,319 @@ class AccessibilityHttpTests(unittest.TestCase):
         self.assertIn("Record saved.", body)
 
 
+class UserManagementTests(unittest.TestCase):
+    """Test the manager-only user pages."""
+
+    def setUp(self) -> None:
+        self.temporary_directory = tempfile.TemporaryDirectory()
+        self.data_directory = Path(self.temporary_directory.name) / "data"
+        secret_manager = SecretManager.create(
+            self.data_directory / ".secret-key",
+            Fernet.generate_key().decode("ascii"),
+        )
+        self.repository = JsonRepository(self.data_directory, secret_manager)
+        settings = ApplicationSettings(
+            host="127.0.0.1",
+            port=0,
+            data_directory=self.data_directory,
+            session_lifetime_seconds=60,
+            sku_file=Path(__file__).resolve().parents[1] / "sku.ini",
+        )
+        self.session_store = SessionStore(60)
+        self.app = create_app(
+            SpaManagerApplication(
+                settings=settings,
+                repository=self.repository,
+                session_store=self.session_store,
+                service_prices=load_service_prices(settings.sku_file),
+            )
+        )
+        self.client = self.app.test_client()
+        self.manager = self._create_user("boss", MANAGER)
+        self.staff = self._create_user("staff", USER)
+        self.token = self._sign_in("boss")
+
+    def tearDown(self) -> None:
+        self.temporary_directory.cleanup()
+
+    def _create_user(self, username: str, role: str) -> dict[str, object]:
+        return self.repository.create_record(
+            "users",
+            {
+                "username": username,
+                "password_hash": hash_password("test-password"),
+                "role": role,
+            },
+        )
+
+    def _sign_in(self, username: str) -> str:
+        token, _ = self.session_store.create(username)
+        self.client.set_cookie("spa_manager_session", token)
+        return token
+
+    def _post(self, path: str, **form: str) -> object:
+        session = self.session_store.get(self.client.get_cookie("spa_manager_session").value)
+        return self.client.post(path, data={"csrf_token": session.csrf_token, **form})
+
+    def _new_user_form(self, **changes: str) -> dict[str, str]:
+        return {
+            "username": "newhire",
+            "password": "new-password",
+            "confirmation": "new-password",
+            "role": USER,
+            **changes,
+        }
+
+    def _user(self, username: str) -> dict[str, object]:
+        return self.repository.find_user(username)
+
+    def test_pages_show_role_labels_and_never_hashes_or_passwords(self) -> None:
+        for path in ("/users", "/users/new", f"/users/{self.staff['id']}/edit"):
+            with self.subTest(path=path):
+                response = self.client.get(path)
+                body = response.get_data(as_text=True)
+
+                self.assertEqual(response.status_code, 200)
+                self.assertNotIn("pbkdf2", body)
+                self.assertNotRegex(body, r'type="password"[^>]*value=')
+
+        body = self.client.get("/users").get_data(as_text=True)
+        self.assertIn(">Manager</td>", body)
+        self.assertIn(">User</td>", body)
+
+    def test_create_user(self) -> None:
+        response = self._post("/users/save", **self._new_user_form())
+
+        self.assertEqual(response.status_code, 303)
+        self.assertEqual(response.headers["Location"], "/users?notice=saved")
+        created = self._user("newhire")
+        self.assertEqual(created["role"], USER)
+        self.assertTrue(verify_password("new-password", str(created["password_hash"])))
+
+    def test_create_rejects_bad_input_and_duplicates_ignoring_case(self) -> None:
+        bad_changes = (
+            {"username": "ab"},
+            {"password": "short", "confirmation": "short"},
+            {"confirmation": "different-password"},
+            {"role": "owner"},
+            {"username": "STAFF"},
+        )
+        for changes in bad_changes:
+            with self.subTest(changes=changes):
+                response = self._post("/users/save", **self._new_user_form(**changes))
+
+                self.assertEqual(response.status_code, 400)
+        self.assertEqual(len(self.repository.list_records("users")), 2)
+
+    def test_role_change_keeps_username_password_and_session(self) -> None:
+        old_hash = self.staff["password_hash"]
+        staff_token, _ = self.session_store.create("staff")
+
+        response = self._post(
+            "/users/save",
+            id=str(self.staff["id"]),
+            username="renamed",
+            password_hash="injected",
+            role=MANAGER,
+        )
+
+        self.assertEqual(response.status_code, 303)
+        updated = self._user("staff")
+        self.assertEqual(updated["role"], MANAGER)
+        self.assertEqual(updated["password_hash"], old_hash)
+        self.assertIsNotNone(self.session_store.get(staff_token))
+
+    def test_password_reset_ends_that_users_sessions(self) -> None:
+        staff_token, _ = self.session_store.create("staff")
+
+        response = self._post(
+            "/users/save",
+            id=str(self.staff["id"]),
+            role=USER,
+            password="reset-password",
+            confirmation="reset-password",
+        )
+
+        self.assertEqual(response.status_code, 303)
+        self.assertTrue(
+            verify_password("reset-password", str(self._user("staff")["password_hash"]))
+        )
+        self.assertIsNone(self.session_store.get(staff_token))
+        self.assertIsNotNone(self.session_store.get(self.token))
+
+    def test_manager_resets_own_password_but_not_role(self) -> None:
+        own_id = str(self.manager["id"])
+
+        response = self._post("/users/save", id=own_id, role=USER)
+
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(self._user("boss")["role"], MANAGER)
+
+        response = self._post(
+            "/users/save",
+            id=own_id,
+            password="reset-password",
+            confirmation="reset-password",
+        )
+
+        self.assertEqual(response.status_code, 303)
+        self.assertEqual(self._user("boss")["role"], MANAGER)
+        self.assertIsNone(self.session_store.get(self.token))
+
+    def test_delete_requires_confirmation_and_ends_sessions(self) -> None:
+        staff_token, _ = self.session_store.create("staff")
+        path = f"/users/{self.staff['id']}/delete"
+
+        response = self._post(path)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(
+            f'href="/users/{self.staff["id"]}/edit">Cancel',
+            response.get_data(as_text=True),
+        )
+        self.assertIsNotNone(self._user("staff"))
+
+        response = self._post(path, confirm_delete="yes")
+
+        self.assertEqual(response.headers["Location"], "/users?notice=deleted")
+        self.assertIsNone(self._user("staff"))
+        self.assertIsNone(self.session_store.get(staff_token))
+
+    def test_manager_cannot_delete_themselves(self) -> None:
+        own_id = str(self.manager["id"])
+        for record_id in (own_id, own_id.upper()):
+            for form in ({}, {"confirm_delete": "yes"}):
+                with self.subTest(record_id=record_id, form=form):
+                    response = self._post(f"/users/{record_id}/delete", **form)
+
+                    self.assertIn(response.status_code, (400, 404))
+        self.assertIsNotNone(self._user("boss"))
+        body = self.client.get(f"/users/{own_id}/edit").get_data(as_text=True)
+        self.assertNotIn(f"/users/{own_id}/delete", body)
+
+    def test_legacy_role_is_repaired_and_defaults_to_user(self) -> None:
+        record = {**self.staff, "role": "owner"}
+        (self.data_directory / "users" / f"{self.staff['id']}.json").write_text(
+            json.dumps(record),
+            encoding="utf-8",
+        )
+
+        body = self.client.get(f"/users/{self.staff['id']}/edit").get_data(as_text=True)
+
+        self.assertIn(f'value="{USER}" selected', body)
+        response = self._post("/users/save", id=str(self.staff["id"]), role=USER)
+        self.assertEqual(response.status_code, 303)
+        self.assertEqual(self._user("staff")["role"], USER)
+
+    def test_user_role_is_forbidden_from_every_user_route(self) -> None:
+        self._sign_in("staff")
+        record_path = f"/users/{self.manager['id']}"
+
+        for path in ("/users", "/users/new", f"{record_path}/edit"):
+            with self.subTest(path=path):
+                self.assertEqual(self.client.get(path).status_code, 403)
+        for path in ("/users", "/users/save", f"{record_path}/delete"):
+            with self.subTest(path=path):
+                response = self._post(path, confirm_delete="yes", **self._new_user_form())
+
+                self.assertEqual(response.status_code, 403)
+        self.assertEqual(len(self.repository.list_records("users")), 2)
+
+    def test_pages_show_only_the_controls_each_role_can_use(self) -> None:
+        customer = self.repository.create_record(
+            "customers",
+            {"first_name": "Alex", "last_name": "Customer"},
+        )
+        prop = self.repository.create_record(
+            "properties",
+            {
+                "customer_id": customer["id"],
+                "street_address": "123 Water Way",
+                "city": "Issaquah",
+                "state": "WA",
+                "access_code": "gate-4321",
+            },
+        )
+        hot_tub = self.repository.create_record(
+            "hot_tubs",
+            {"property_id": prop["id"], "make": "Acme"},
+        )
+        visit = self.repository.create_record(
+            "visits",
+            {
+                "hot_tub_id": hot_tub["id"],
+                "property_id": prop["id"],
+                "customer_id": customer["id"],
+                "date": "2099-01-01",
+                "time": "10:00",
+            },
+        )
+        record_paths = (
+            ("/customers", customer),
+            ("/properties", prop),
+            ("/hot-tubs", hot_tub),
+        )
+        visit_path = f"/visits/{visit['id']}"
+        pages = ["/dashboard", "/visits", visit_path, f"{visit_path}/edit"]
+        manager_controls = [
+            'href="/users"',
+            'href="/settings"',
+            f'formaction="{visit_path}/delete"',
+        ]
+        for base_path, record in record_paths:
+            pages += [base_path, f"{base_path}/{record['id']}"]
+            manager_controls += [
+                f'href="{base_path}/new',
+                f'href="{base_path}/{record["id"]}/edit"',
+            ]
+
+        def rendered_pages() -> str:
+            bodies = []
+            for path in pages:
+                response = self.client.get(path)
+                self.assertEqual(response.status_code, 200, path)
+                bodies.append(response.get_data(as_text=True))
+            return "".join(bodies)
+
+        manager_html = rendered_pages()
+        self._sign_in("staff")
+        staff_html = rendered_pages()
+
+        for control in manager_controls:
+            with self.subTest(control=control):
+                self.assertIn(control, manager_html)
+                self.assertNotIn(control, staff_html)
+        for control in ('href="/visits/new', f'href="{visit_path}/edit"'):
+            with self.subTest(control=control):
+                self.assertIn(control, staff_html)
+        self.assertIn("gate-4321", staff_html)
+
+    def test_pages_without_a_manager_session_hide_manager_links(self) -> None:
+        self._sign_in("staff")
+        responses = [self.client.get("/settings"), self.client.get("/missing")]
+        self.client.delete_cookie("spa_manager_session")
+        responses.append(
+            self.client.post("/setup", data={"username": "intruder"})
+        )
+
+        self.assertEqual([item.status_code for item in responses], [403, 404, 409])
+        for response in responses:
+            body = response.get_data(as_text=True)
+            self.assertNotIn('href="/users"', body)
+            self.assertNotIn('href="/settings"', body)
+
+    def test_user_posts_require_csrf(self) -> None:
+        for path, form in (
+            ("/users/save", self._new_user_form()),
+            (f"/users/{self.staff['id']}/delete", {"confirm_delete": "yes"}),
+        ):
+            with self.subTest(path=path):
+                response = self.client.post(path, data={**form, "csrf_token": "wrong"})
+
+                self.assertEqual(response.status_code, 400)
+        self.assertEqual(len(self.repository.list_records("users")), 2)
+
+
 class RouteProtectionTests(unittest.TestCase):
     """Test reusable authentication and role protection for Flask routes."""
 
@@ -1444,6 +1765,8 @@ class RouteProtectionTests(unittest.TestCase):
             Fernet.generate_key().decode("ascii"),
         )
         repository = JsonRepository(data_directory, secret_manager)
+        self.data_directory = data_directory
+        self.repository = repository
         settings = ApplicationSettings(
             host="127.0.0.1",
             port=0,
@@ -1486,6 +1809,36 @@ class RouteProtectionTests(unittest.TestCase):
     def tearDown(self) -> None:
         self.temporary_directory.cleanup()
 
+    def _create_user(self, username: str, role: str) -> dict[str, object]:
+        return self.repository.create_record(
+            "users",
+            {
+                "username": username,
+                "password_hash": hash_password("test-password"),
+                "role": role,
+            },
+        )
+
+    def _write_legacy_user(self, username: str, **fields: str) -> None:
+        """Write a user file directly, bypassing write-time role validation."""
+        users_directory = self.data_directory / "users"
+        users_directory.mkdir(parents=True, exist_ok=True)
+        record = {
+            "schema_version": 1,
+            "id": username,
+            "username": username,
+            "password_hash": hash_password("test-password"),
+            **fields,
+        }
+        (users_directory / f"{username}.json").write_text(
+            json.dumps(record),
+            encoding="utf-8",
+        )
+
+    def _sign_in(self, username: str) -> None:
+        token, _ = self.session_store.create(username)
+        self.client.set_cookie("spa_manager_session", token)
+
     def test_unauthenticated_request_redirects_to_login(self) -> None:
         response = self.client.get("/protected-test")
 
@@ -1497,8 +1850,8 @@ class RouteProtectionTests(unittest.TestCase):
             protect_route()
 
     def test_authenticated_request_is_authorized(self) -> None:
-        token, _ = self.session_store.create("admin")
-        self.client.set_cookie("spa_manager_session", token)
+        self._create_user("admin", MANAGER)
+        self._sign_in("admin")
 
         response = self.client.get("/protected-test")
 
@@ -1524,20 +1877,60 @@ class RouteProtectionTests(unittest.TestCase):
         self.assertIn("Forbidden", response.get_data(as_text=True))
 
     def test_missing_role_is_forbidden(self) -> None:
-        repository = self.app.extensions["spa_manager"].repository
-        repository.create_record(
-            "users",
-            {
-                "username": "legacy",
-                "password_hash": hash_password("test-password"),
-            },
-        )
-        token, _ = self.session_store.create("legacy")
-        self.client.set_cookie("spa_manager_session", token)
+        self._write_legacy_user("legacy")
+        self._sign_in("legacy")
 
         response = self.client.get("/admin-test")
 
         self.assertEqual(response.status_code, 403)
+
+    def test_login_required_forbids_missing_or_unknown_role(self) -> None:
+        self._write_legacy_user("no-role")
+        self._write_legacy_user("odd-role", role="owner")
+        for username in ("no-role", "odd-role"):
+            with self.subTest(username=username):
+                self._sign_in(username)
+
+                self.assertEqual(self.client.get("/protected-test").status_code, 403)
+
+    def test_bad_role_file_does_not_block_other_logins(self) -> None:
+        self._write_legacy_user("odd-role", role="owner")
+        self._create_user("manager", MANAGER)
+
+        response = self.client.post(
+            "/login",
+            data={"username": "manager", "password": "test-password"},
+        )
+
+        self.assertEqual(response.status_code, 303)
+        self.assertEqual(response.headers["Location"], "/dashboard")
+        self.assertEqual(self.client.get("/protected-test").status_code, 200)
+
+    def test_deleted_user_session_is_rejected(self) -> None:
+        self._create_user("manager", MANAGER)
+        staff = self._create_user("staff", USER)
+        self._sign_in("staff")
+        self.repository.delete_record("users", str(staff["id"]))
+
+        for path in ("/protected-test", "/admin-test"):
+            with self.subTest(path=path):
+                self._sign_in("staff")
+
+                response = self.client.get(path)
+
+                self.assertEqual(response.status_code, 303)
+                self.assertEqual(response.headers["Location"], "/login")
+
+    def test_deleted_user_does_not_loop_between_login_and_dashboard(self) -> None:
+        self._create_user("manager", MANAGER)
+        for path in ("/dashboard", "/login"):
+            with self.subTest(path=path):
+                self._sign_in("staff")
+
+                response = self.client.get(path, follow_redirects=True)
+
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.request.path, "/login")
 
     def test_admin_role_is_authorized(self) -> None:
         repository = self.app.extensions["spa_manager"].repository

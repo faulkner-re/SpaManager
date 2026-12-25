@@ -4,7 +4,7 @@
   <h1 id="page-title">{{ title }} Details</h1>
   <div>
     <a class="button secondary" href="{{ back_path }}">Back</a>
-    <a class="button" href="{{ edit_path }}">Edit</a>
+    {% if edit_path %}<a class="button" href="{{ edit_path }}">Edit</a>{% endif %}
   </div>
 </header>
 <section class="detail-section">

@@ -3,7 +3,7 @@
 {% block title %}Customer{% endblock %}
 {% block content %}
 <section aria-labelledby="page-title" class="blueprint-page customers-blueprint">
-  {{ detail_page("Customer", fields, "/customers/" ~ record_id ~ "/edit", "/customers") }}
+  {{ detail_page("Customer", fields, ("/customers/" ~ record_id ~ "/edit") if is_manager else "", "/customers") }}
   <section class="detail-section">
     <h2>Properties</h2>
     {% for prop in properties %}<a class="button secondary" href="/properties/{{ prop.id }}">{{ prop.label }}</a>{% else %}<p>No properties yet.</p>{% endfor %}
