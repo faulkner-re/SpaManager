@@ -1,0 +1,15 @@
+[Unit]
+Description=SpaManager data backup
+
+[Service]
+Type=oneshot
+UMask=0077
+# The encryption key is left out on purpose: store it separately.
+ExecStart=/bin/sh -c 'archive=/var/backups/spa_manager/spa_manager-$$(date +%%F).tar.gz; tar -czf "$$archive.partial" --exclude=.secret-key --exclude="*.lock" --exclude="*.tmp" -C /opt/spa_manager data && mv "$$archive.partial" "$$archive"'
+# Runs only after a successful backup.
+ExecStart=/usr/bin/find /var/backups/spa_manager -name "spa_manager-*.tar.gz*" -mtime +30 -delete
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/backups/spa_manager

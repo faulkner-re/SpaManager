@@ -8,11 +8,16 @@ User=spa_manager
 Group=spa_manager
 WorkingDirectory=/opt/spa_manager
 EnvironmentFile=/opt/spa_manager/.env
-ExecStart=/opt/spa_manager/.venv/bin/gunicorn --workers 1 --bind 0.0.0.0:8080 "app:create_app()"
+# One process only: sessions are kept in memory. Host and port come from .env.
+ExecStart=/opt/spa_manager/.venv/bin/python app.py
 Restart=on-failure
 RestartSec=5
 NoNewPrivileges=true
 PrivateTmp=true
+UMask=0077
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/spa_manager/data
 
 [Install]
 WantedBy=multi-user.target
