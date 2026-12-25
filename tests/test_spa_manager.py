@@ -752,6 +752,14 @@ class JsonRepositoryTests(unittest.TestCase):
             self.repository.get_record("properties", str(prop["id"]))
         )
 
+    def test_user_role_is_required_and_known_on_write(self) -> None:
+        user = {"username": "staff", "password_hash": hash_password("test-password")}
+        for bad_role in ({}, {"role": ""}, {"role": "owner"}, {"role": ["admin"]}):
+            with self.subTest(bad_role=bad_role):
+                with self.assertRaises(DataValidationError):
+                    self.repository.create_record("users", {**user, **bad_role})
+        self.assertFalse(self.repository.has_users())
+
     def test_password_hash_round_trip(self) -> None:
         password_hash = hash_password("test-password")
         self.assertTrue(verify_password("test-password", password_hash))
@@ -1440,6 +1448,8 @@ class RouteProtectionTests(unittest.TestCase):
             Fernet.generate_key().decode("ascii"),
         )
         repository = JsonRepository(data_directory, secret_manager)
+        self.data_directory = data_directory
+        self.repository = repository
         settings = ApplicationSettings(
             host="127.0.0.1",
             port=0,
@@ -1482,6 +1492,36 @@ class RouteProtectionTests(unittest.TestCase):
     def tearDown(self) -> None:
         self.temporary_directory.cleanup()
 
+    def _create_user(self, username: str, role: str) -> dict[str, object]:
+        return self.repository.create_record(
+            "users",
+            {
+                "username": username,
+                "password_hash": hash_password("test-password"),
+                "role": role,
+            },
+        )
+
+    def _write_legacy_user(self, username: str, **fields: str) -> None:
+        """Write a user file directly, bypassing write-time role validation."""
+        users_directory = self.data_directory / "users"
+        users_directory.mkdir(parents=True, exist_ok=True)
+        record = {
+            "schema_version": 1,
+            "id": username,
+            "username": username,
+            "password_hash": hash_password("test-password"),
+            **fields,
+        }
+        (users_directory / f"{username}.json").write_text(
+            json.dumps(record),
+            encoding="utf-8",
+        )
+
+    def _sign_in(self, username: str) -> None:
+        token, _ = self.session_store.create(username)
+        self.client.set_cookie("spa_manager_session", token)
+
     def test_unauthenticated_request_redirects_to_login(self) -> None:
         response = self.client.get("/protected-test")
 
@@ -1493,8 +1533,8 @@ class RouteProtectionTests(unittest.TestCase):
             protect_route()
 
     def test_authenticated_request_is_authorized(self) -> None:
-        token, _ = self.session_store.create("admin")
-        self.client.set_cookie("spa_manager_session", token)
+        self._create_user("admin", MANAGER)
+        self._sign_in("admin")
 
         response = self.client.get("/protected-test")
 
@@ -1520,20 +1560,60 @@ class RouteProtectionTests(unittest.TestCase):
         self.assertIn("Forbidden", response.get_data(as_text=True))
 
     def test_missing_role_is_forbidden(self) -> None:
-        repository = self.app.extensions["spa_manager"].repository
-        repository.create_record(
-            "users",
-            {
-                "username": "legacy",
-                "password_hash": hash_password("test-password"),
-            },
-        )
-        token, _ = self.session_store.create("legacy")
-        self.client.set_cookie("spa_manager_session", token)
+        self._write_legacy_user("legacy")
+        self._sign_in("legacy")
 
         response = self.client.get("/admin-test")
 
         self.assertEqual(response.status_code, 403)
+
+    def test_login_required_forbids_missing_or_unknown_role(self) -> None:
+        self._write_legacy_user("no-role")
+        self._write_legacy_user("odd-role", role="owner")
+        for username in ("no-role", "odd-role"):
+            with self.subTest(username=username):
+                self._sign_in(username)
+
+                self.assertEqual(self.client.get("/protected-test").status_code, 403)
+
+    def test_bad_role_file_does_not_block_other_logins(self) -> None:
+        self._write_legacy_user("odd-role", role="owner")
+        self._create_user("manager", MANAGER)
+
+        response = self.client.post(
+            "/login",
+            data={"username": "manager", "password": "test-password"},
+        )
+
+        self.assertEqual(response.status_code, 303)
+        self.assertEqual(response.headers["Location"], "/dashboard")
+        self.assertEqual(self.client.get("/protected-test").status_code, 200)
+
+    def test_deleted_user_session_is_rejected(self) -> None:
+        self._create_user("manager", MANAGER)
+        staff = self._create_user("staff", USER)
+        self._sign_in("staff")
+        self.repository.delete_record("users", str(staff["id"]))
+
+        for path in ("/protected-test", "/admin-test"):
+            with self.subTest(path=path):
+                self._sign_in("staff")
+
+                response = self.client.get(path)
+
+                self.assertEqual(response.status_code, 303)
+                self.assertEqual(response.headers["Location"], "/login")
+
+    def test_deleted_user_does_not_loop_between_login_and_dashboard(self) -> None:
+        self._create_user("manager", MANAGER)
+        for path in ("/dashboard", "/login"):
+            with self.subTest(path=path):
+                self._sign_in("staff")
+
+                response = self.client.get(path, follow_redirects=True)
+
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.request.path, "/login")
 
     def test_admin_role_is_authorized(self) -> None:
         repository = self.app.extensions["spa_manager"].repository

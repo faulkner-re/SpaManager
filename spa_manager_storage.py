@@ -17,7 +17,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterator, Optional
 
-from spa_manager_security import SecretManager
+from spa_manager_security import USER_ROLES, SecretManager
 
 SCHEMA_VERSION = 1
 
@@ -261,6 +261,10 @@ class JsonRepository:
         """Validate and atomically write one JSON record."""
         record_id = str(record["id"])
         self._validate_record(entity_name, record)
+        # Checked on write only: _validate_record also runs on read, where one bad
+        # user file would make list_records("users") fail and lock everyone out.
+        if entity_name == "users" and str(record.get("role", "")) not in USER_ROLES:
+            raise DataValidationError("Role is invalid")
         stored_record = self._encrypt_sensitive_fields(entity_name, record)
         if entity_name == "hot_tubs":
             stored_record = _normalize_hot_tub_record(stored_record)
