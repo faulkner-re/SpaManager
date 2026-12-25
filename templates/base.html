@@ -11,8 +11,10 @@
       {{ nav_link("/properties", "Properties") }}
       {{ nav_link("/hot-tubs", "Hot tubs") }}
       {{ nav_link("/visits", "Visits") }}
+      {% if is_manager %}
       {{ nav_link("/users", "Users") }}
       {{ nav_link("/settings", "Settings") }}
+      {% endif %}
       <a href="/logout">Logout</a>
     </div>
   </nav>

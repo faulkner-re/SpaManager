@@ -2,7 +2,7 @@
 {% from "components/detail.html" import detail_page %}
 {% block title %}Property{% endblock %}
 {% block content %}
-{{ detail_page("Property", fields, "/properties/" ~ record_id ~ "/edit", "/properties") }}
+{{ detail_page("Property", fields, ("/properties/" ~ record_id ~ "/edit") if is_manager else "", "/properties") }}
 <section class="detail-section">
   <h2>Hot Tubs</h2>
   {% for tub in hot_tubs %}<a class="button secondary" href="/hot-tubs/{{ tub.id }}">{{ tub.label }}</a>{% else %}<p>No hot tubs yet.</p>{% endfor %}

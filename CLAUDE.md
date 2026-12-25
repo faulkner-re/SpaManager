@@ -37,6 +37,7 @@ Templates are rendered with Jinja2 autoescaping through `flask.render_template`.
 - `/users` is manager only. Usernames are fixed after creation and unique ignoring case. Managers cannot delete themselves or change their own role.
 - Change users only under `USER_WRITE_LOCK` in `spa_manager_views.py`. A password reset or delete ends that user's sessions.
 - Never pass `password_hash` to a template; use `_user_summary`.
+- `_send_template` sets `is_manager`. Wrap every link or button that leads to a manager route in `{% if is_manager %}`. Pages rendered without it (errors) count as not a manager. `detail_page` shows Edit only when given an edit path. `USER` keeps visit Add and Edit.
 
 ### Domain model
 

@@ -1278,6 +1278,9 @@ class SpaManagerViews:
             **context: Plain data passed to the template. Jinja escapes it.
         """
         context.setdefault("notice", _notice_message())
+        # Only hides controls; protect_route is what enforces the role.
+        user = self._current_user()
+        context["is_manager"] = user is not None and user.get("role") == MANAGER
         response = make_response(render_template(template_name, **context), status)
         response.headers["Content-Type"] = "text/html; charset=utf-8"
         self.response = response

@@ -3,7 +3,7 @@
 {% block title %}Hot Tub{% endblock %}
 {% block content %}
 <section aria-labelledby="page-title" class="blueprint-page hot-tubs-blueprint">
-  {{ detail_page("Hot Tub", fields, "/hot-tubs/" ~ record_id ~ "/edit", "/hot-tubs") }}
+  {{ detail_page("Hot Tub", fields, ("/hot-tubs/" ~ record_id ~ "/edit") if is_manager else "", "/hot-tubs") }}
   <section class="detail-section">
     <h2>Related Records</h2>
     <a class="button secondary" href="/properties/{{ property_id }}">View Property</a>

@@ -1655,6 +1655,89 @@ class UserManagementTests(unittest.TestCase):
                 self.assertEqual(response.status_code, 403)
         self.assertEqual(len(self.repository.list_records("users")), 2)
 
+    def test_pages_show_only_the_controls_each_role_can_use(self) -> None:
+        customer = self.repository.create_record(
+            "customers",
+            {"first_name": "Alex", "last_name": "Customer"},
+        )
+        prop = self.repository.create_record(
+            "properties",
+            {
+                "customer_id": customer["id"],
+                "street_address": "123 Water Way",
+                "city": "Issaquah",
+                "state": "WA",
+                "access_code": "gate-4321",
+            },
+        )
+        hot_tub = self.repository.create_record(
+            "hot_tubs",
+            {"property_id": prop["id"], "make": "Acme"},
+        )
+        visit = self.repository.create_record(
+            "visits",
+            {
+                "hot_tub_id": hot_tub["id"],
+                "property_id": prop["id"],
+                "customer_id": customer["id"],
+                "date": "2099-01-01",
+                "time": "10:00",
+            },
+        )
+        record_paths = (
+            ("/customers", customer),
+            ("/properties", prop),
+            ("/hot-tubs", hot_tub),
+        )
+        visit_path = f"/visits/{visit['id']}"
+        pages = ["/dashboard", "/visits", visit_path, f"{visit_path}/edit"]
+        manager_controls = [
+            'href="/users"',
+            'href="/settings"',
+            f'formaction="{visit_path}/delete"',
+        ]
+        for base_path, record in record_paths:
+            pages += [base_path, f"{base_path}/{record['id']}"]
+            manager_controls += [
+                f'href="{base_path}/new',
+                f'href="{base_path}/{record["id"]}/edit"',
+            ]
+
+        def rendered_pages() -> str:
+            bodies = []
+            for path in pages:
+                response = self.client.get(path)
+                self.assertEqual(response.status_code, 200, path)
+                bodies.append(response.get_data(as_text=True))
+            return "".join(bodies)
+
+        manager_html = rendered_pages()
+        self._sign_in("staff")
+        staff_html = rendered_pages()
+
+        for control in manager_controls:
+            with self.subTest(control=control):
+                self.assertIn(control, manager_html)
+                self.assertNotIn(control, staff_html)
+        for control in ('href="/visits/new', f'href="{visit_path}/edit"'):
+            with self.subTest(control=control):
+                self.assertIn(control, staff_html)
+        self.assertIn("gate-4321", staff_html)
+
+    def test_pages_without_a_manager_session_hide_manager_links(self) -> None:
+        self._sign_in("staff")
+        responses = [self.client.get("/settings"), self.client.get("/missing")]
+        self.client.delete_cookie("spa_manager_session")
+        responses.append(
+            self.client.post("/setup", data={"username": "intruder"})
+        )
+
+        self.assertEqual([item.status_code for item in responses], [403, 404, 409])
+        for response in responses:
+            body = response.get_data(as_text=True)
+            self.assertNotIn('href="/users"', body)
+            self.assertNotIn('href="/settings"', body)
+
     def test_user_posts_require_csrf(self) -> None:
         for path, form in (
             ("/users/save", self._new_user_form()),

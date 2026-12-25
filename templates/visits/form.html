@@ -31,7 +31,7 @@
     <div class="form-actions">
       <button type="submit">Save visit</button>
       <a class="button secondary" href="/visits">Cancel</a>
-      {{ delete_button("/visits", record_id) }}
+      {% if is_manager %}{{ delete_button("/visits", record_id) }}{% endif %}
     </div>
   </form>
 </section>
