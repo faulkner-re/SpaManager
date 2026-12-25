@@ -1,6 +1,10 @@
-SPA_MANAGER_HOST=0.0.0.0
-SPA_MANAGER_PORT=8080
+SPA_MANAGER_HOST=127.0.0.1
+SPA_MANAGER_PORT=5280
 SPA_MANAGER_DATA_DIRECTORY=data
 SPA_MANAGER_SESSION_MINUTES=480
-# Generate with: python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+# Encrypts gate/lockbox codes. Keep a copy in a password manager: backups cannot
+# be decrypted without it. Never change it once data exists. If left empty, a key
+# file is created at <data directory>/.secret-key and backups do not include it.
+# Generate with:
+#   /opt/spa_manager/.venv/bin/python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
 SPA_MANAGER_DATA_KEY=

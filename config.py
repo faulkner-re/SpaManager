@@ -48,11 +48,11 @@ def load_settings(
 
     host = environment.get(
         "SPA_MANAGER_HOST",
-        parser.get("server", "host", fallback="0.0.0.0"),
+        parser.get("server", "host", fallback="127.0.0.1"),
     ).strip()
     port_text = environment.get(
         "SPA_MANAGER_PORT",
-        parser.get("server", "port", fallback="8080"),
+        parser.get("server", "port", fallback="5280"),
     )
     data_directory_text = environment.get(
         "SPA_MANAGER_DATA_DIRECTORY",

@@ -1,4 +1,4 @@
-"""SpaManager Flask application factory and development entry point."""
+"""SpaManager Flask application factory and server entry point."""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ import os
 import uuid
 
 from flask import Flask, Response, render_template, request, send_from_directory
+from waitress import serve
 
 from config import (
     APP_ROOT,
@@ -398,7 +399,7 @@ def _build_application() -> SpaManagerApplication:
 
 
 def main() -> None:
-    """Start the configured Flask development server."""
+    """Serve the application with waitress behind a local reverse proxy."""
     version, _last_push_date = load_release_metadata()
     flask_app = create_app()
     settings = flask_app.config["SPA_MANAGER_APPLICATION"].settings
@@ -406,10 +407,16 @@ def main() -> None:
         f"SpaManager {version} listening on http://{settings.host}:{settings.port}",
         flush=True,
     )
-    flask_app.run(
+    # Sessions and login throttling live in memory, so run exactly one process.
+    # Forwarded headers are trusted only from the reverse proxy on this host.
+    serve(
+        flask_app,
         host=settings.host,
         port=settings.port,
-        debug=False,
+        trusted_proxy="127.0.0.1",
+        trusted_proxy_count=1,
+        trusted_proxy_headers={"x-forwarded-for", "x-forwarded-proto"},
+        clear_untrusted_proxy_headers=True,
     )
 
 
