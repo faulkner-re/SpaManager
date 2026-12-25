@@ -1,5 +1,7 @@
 [Unit]
 Description=SpaManager data backup
+# The app creates this file when a manager turns off daily backups in Settings.
+ConditionPathExists=!/opt/spa_manager/data/.backups-disabled
 
 [Service]
 Type=oneshot

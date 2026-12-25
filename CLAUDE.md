@@ -47,6 +47,7 @@ Templates are rendered with Jinja2 autoescaping through `flask.render_template`.
 
 - `config.ini` (server/storage/security) can be overridden by env vars `SPA_MANAGER_HOST`, `_PORT`, `_DATA_DIRECTORY`, `_SESSION_MINUTES`.
 - `SPA_MANAGER_DATA_KEY` is the Fernet key; if unset, a key is created at `<data_directory>/.secret-key`. See `example_data/example_env` and `example_data/spa_manager.service`. Production steps are in `README.md`.
+- The Settings backup toggle creates or removes `data/.backups-disabled`; `spa_manager-backup.service` checks it with `ConditionPathExists`. The app never calls `systemctl`.
 - `sku.ini` holds service prices as `KEY=VALUE`; never hardcode prices in templates or logic.
 - `release.ini` holds `version` and `last_push_date`, both required at startup.
 

@@ -40,6 +40,7 @@ from spa_manager_security import (
     verify_password,
 )
 from spa_manager_storage import (
+    BACKUPS_DISABLED_FILE,
     DataValidationError,
     JsonRepository,
 )
@@ -1741,6 +1742,41 @@ class UserManagementTests(unittest.TestCase):
             body = response.get_data(as_text=True)
             self.assertNotIn('href="/users"', body)
             self.assertNotIn('href="/settings"', body)
+
+    def test_manager_toggles_daily_backups(self) -> None:
+        flag_path = self.data_directory / BACKUPS_DISABLED_FILE
+        self.assertIn(
+            "Turn off daily backups",
+            self.client.get("/settings").get_data(as_text=True),
+        )
+        # Repeating a choice must not flip it back.
+        for choice, opposite in (("off", "on"), ("off", "on"), ("on", "off"), ("on", "off")):
+            response = self._post("/settings/backups", backups=choice)
+            self.assertEqual(response.status_code, 303)
+            self.assertEqual(flag_path.exists(), choice == "off")
+            body = self.client.get(response.headers["Location"]).get_data(as_text=True)
+            self.assertIn(f"Daily backups are {choice}.", body)
+            self.assertIn(f"Turn {opposite} daily backups", body)
+
+    def test_backup_toggle_rejects_bad_requests(self) -> None:
+        flag_path = self.data_directory / BACKUPS_DISABLED_FILE
+        self.assertEqual(self._post("/settings/backups", backups="maybe").status_code, 400)
+        self.client.post("/settings/backups", data={"backups": "off"})
+        self.assertFalse(flag_path.exists())
+        self._sign_in("staff")
+        self.assertEqual(self._post("/settings/backups", backups="off").status_code, 403)
+        self.assertFalse(flag_path.exists())
+
+    def test_backup_unit_checks_the_flag_file(self) -> None:
+        unit_path = (
+            Path(__file__).resolve().parents[1]
+            / "example_data"
+            / "spa_manager-backup.service"
+        )
+        self.assertIn(
+            f"ConditionPathExists=!/opt/spa_manager/data/{BACKUPS_DISABLED_FILE}\n",
+            unit_path.read_text(encoding="utf-8"),
+        )
 
     def test_user_posts_require_csrf(self) -> None:
         for path, form in (

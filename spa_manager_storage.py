@@ -22,6 +22,9 @@ from spa_manager_security import USER_ROLES, SecretManager
 SCHEMA_VERSION = 1
 
 NOTE_MAX_LENGTH = 512
+# spa_manager-backup.service skips its run while this file exists in the data
+# directory. Keep the name in sync with ConditionPathExists in that unit.
+BACKUPS_DISABLED_FILE = ".backups-disabled"
 REFERRAL_SOURCES = frozenset(
     {
         "Cold Call",
@@ -207,6 +210,25 @@ class JsonRepository:
         lock = self._get_directory_lock(entity_name)
         with lock:
             record_path.unlink(missing_ok=True)
+
+    def backups_enabled(self) -> bool:
+        """Return whether the daily backup job is allowed to run."""
+        return not (self.data_directory / BACKUPS_DISABLED_FILE).exists()
+
+    def set_backups_enabled(self, enabled: bool) -> None:
+        """Allow or block the daily backup job.
+
+        Args:
+            enabled: True to let the job run, False to make systemd skip it.
+
+        Raises:
+            OSError: If the flag file cannot be created or removed.
+        """
+        flag_path = self.data_directory / BACKUPS_DISABLED_FILE
+        if enabled:
+            flag_path.unlink(missing_ok=True)
+        else:
+            flag_path.touch()
 
     def has_users(self) -> bool:
         """Return whether at least one user record exists."""

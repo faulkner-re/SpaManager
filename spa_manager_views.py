@@ -102,6 +102,8 @@ class SpaManagerApplication:
 NOTICE_MESSAGES = {
     "saved": "Record saved.",
     "deleted": "Record deleted.",
+    "backups-on": "Daily backups are on.",
+    "backups-off": "Daily backups are off.",
 }
 
 class SpaManagerViews:
@@ -233,7 +235,7 @@ class SpaManagerViews:
         )
 
     def _serve_settings(self) -> None:
-        """Serve all values from config.ini and sku.ini."""
+        """Serve the backup toggle and all values from config.ini and sku.ini."""
         parser = configparser.ConfigParser()
         parser.read(APP_ROOT / "config.ini", encoding="utf-8")
         config_sections = [
@@ -243,9 +245,27 @@ class SpaManagerViews:
         self._send_template(
             HTTPStatus.OK,
             "settings.html",
+            csrf_token=self._csrf_token(),
+            backups_enabled=self.application.repository.backups_enabled(),
             config_sections=config_sections,
             sku_prices=sorted(self.application.service_prices.items()),
         )
+
+    def _save_backup_setting(self, form: dict[str, list[str]]) -> None:
+        """Turn the daily backup job on or off."""
+        choice = _first(form, "backups")
+        if choice not in ("on", "off"):
+            self._send_error_page("Choose whether daily backups are on or off.")
+            return
+        try:
+            self.application.repository.set_backups_enabled(choice == "on")
+        except OSError:
+            self._send_error_page(
+                "The backup setting could not be saved.",
+                HTTPStatus.INTERNAL_SERVER_ERROR,
+            )
+            return
+        self._redirect(_with_notice("/settings", f"backups-{choice}"))
 
     def _serve_user_list(self) -> None:
         """Serve the user list."""

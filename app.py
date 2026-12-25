@@ -148,6 +148,15 @@ def create_app(application: SpaManagerApplication | None = None) -> Flask:
         views._serve_settings()
         return _response(views)
 
+    @app.post("/settings/backups")
+    @protect_route(MANAGER)
+    def backup_setting_save() -> Response:
+        """Turn the daily backup job on or off."""
+        views = SpaManagerViews(application)
+        if _require_csrf(views):
+            views._save_backup_setting(_form_values())
+        return _response(views)
+
     @app.get("/users")
     @protect_route(MANAGER)
     def user_list() -> Response:
