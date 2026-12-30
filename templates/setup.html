@@ -10,10 +10,10 @@
         <input type="text" name="username" autocomplete="username" minlength="3" required>
       </label>
       <label>Password
-        <input type="password" name="password" autocomplete="new-password" minlength="8" required>
+        <input type="password" name="password" autocomplete="new-password" minlength="{{ PASSWORD_MIN_LENGTH }}" required>
       </label>
       <label>Confirm password
-        <input type="password" name="confirmation" autocomplete="new-password" minlength="8" required>
+        <input type="password" name="confirmation" autocomplete="new-password" minlength="{{ PASSWORD_MIN_LENGTH }}" required>
       </label>
       <button type="submit">Create account</button>
     </form>

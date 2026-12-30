@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import configparser
 import json
+import logging
 import math
 import re
 import secrets
@@ -17,10 +18,13 @@ from flask import Response, abort, make_response, render_template, request
 from config import APP_ROOT, ApplicationSettings
 from spa_manager_security import (
     MANAGER,
+    PASSWORD_MIN_LENGTH,
+    UNUSABLE_PASSWORD_HASH,
     USER,
     LoginThrottle,
     SessionStore,
     hash_password,
+    is_loopback,
     verify_password,
 )
 from spa_manager_storage import (
@@ -29,6 +33,7 @@ from spa_manager_storage import (
 )
 
 APP_ROOT = Path(__file__).resolve().parent
+LOGGER = logging.getLogger(__name__)
 REFERRAL_SOURCES = (
     "Cold Call",
     "Paper Ad",
@@ -69,6 +74,12 @@ VISIT_FREQUENCIES = (
     "Bi-Weekly",
     "Monthly",
     "One Off",
+)
+VISIT_STATUSES = (
+    "Scheduled",
+    "In progress",
+    "Completed",
+    "Cancelled",
 )
 US_STATES = (
     "AL", "AK", "AZ", "AR", "CA", "CO", "CT", "DE", "FL", "GA",
@@ -128,6 +139,8 @@ class SpaManagerViews:
         if self._authenticated_username() is not None:
             self._redirect("/dashboard")
             return
+        if path == "/setup" and self._refuse_remote_setup():
+            return
         template_name = "setup.html" if path == "/setup" else "login.html"
         self._send_template(HTTPStatus.OK, template_name)
 
@@ -138,6 +151,8 @@ class SpaManagerViews:
         with USER_WRITE_LOCK:
             if self.application.repository.has_users():
                 self._send_template(HTTPStatus.CONFLICT, "setup_complete.html")
+                return
+            if self._refuse_remote_setup():
                 return
             error = _username_error(username) or _password_error(
                 password,
@@ -156,23 +171,41 @@ class SpaManagerViews:
             )
         self._login(form)
 
+    def _refuse_remote_setup(self) -> bool:
+        """Send an error and return True unless the visitor is on this host.
+
+        Whoever completes setup owns the application, so it must not be open to
+        the internet, even if the data directory is ever lost or empty. An SSH
+        tunnel arrives from loopback; visitors through Caddy do not.
+        """
+        if is_loopback(request.remote_addr or ""):
+            return False
+        self._send_error_page(
+            "Setup is only available through an SSH tunnel to the server. "
+            "See the README.",
+            HTTPStatus.FORBIDDEN,
+        )
+        return True
+
     def _login(self, form: dict[str, list[str]]) -> None:
         """Authenticate a user and create a browser session."""
         username = _first(form, "username").strip()
         password = _first(form, "password")
         client = request.remote_addr or ""
         if not self.application.login_throttle.allow(client):
+            LOGGER.warning("Login refused, too many attempts: client=%s", client)
             self._send_error_page(
                 "Too many failed login attempts. Try again in 15 minutes.",
                 HTTPStatus.TOO_MANY_REQUESTS,
             )
             return
         user = self.application.repository.find_user(username)
-        if user is None:
-            self._send_error_page("Invalid username or password.")
-            return
-        encoded_hash = str(user.get("password_hash", ""))
+        encoded_hash = UNUSABLE_PASSWORD_HASH
+        if user is not None:
+            encoded_hash = str(user.get("password_hash", ""))
         if not verify_password(password, encoded_hash):
+            # Never log the username: people type passwords into that field.
+            LOGGER.warning("Login failed: client=%s", client)
             self._send_error_page("Invalid username or password.")
             return
         self.application.login_throttle.clear(client)
@@ -647,6 +680,7 @@ class SpaManagerViews:
             fields=tuple(fields),
             hot_tubs=hot_tubs,
         )
+        self._forbid_browser_storage()
 
     def _serve_property_form(
         self,
@@ -695,6 +729,8 @@ class SpaManagerViews:
             water_access=_is_checked(record.get("water_access")),
             power_access=_is_checked(record.get("power_access")),
         )
+        if record_id:
+            self._forbid_browser_storage()
 
     def _save_property(self, form: dict[str, list[str]]) -> None:
         """Create or update a property record."""
@@ -1086,7 +1122,7 @@ class SpaManagerViews:
             date=str(record.get("date", _today_string())),
             time=str(record.get("time", _now_time_string())),
             visit_status=str(record.get("status", "Scheduled")),
-            status_options=_option_pairs(("Scheduled", "In progress", "Completed", "Cancelled")),
+            status_options=_option_pairs(VISIT_STATUSES),
             selected_service_sku=str(record.get("service_sku", "")).strip(),
             service_options=[
                 (sku, f"{sku.replace('_', ' ').title()} - ${float(price):,.2f}")
@@ -1156,13 +1192,17 @@ class SpaManagerViews:
                 }[field_name]
                 self._send_error_page(f"{field_label} must be a valid number.")
                 return
+        visit_status = _first(form, "status").strip() or "Scheduled"
+        if visit_status not in VISIT_STATUSES:
+            self._send_error_page("Select a valid visit status.")
+            return
         fields = {
             "hot_tub_id": hot_tub_id,
             "property_id": property_id,
             "customer_id": customer_id,
             "date": date_value,
             "time": time_value,
-            "status": _first(form, "status").strip(),
+            "status": visit_status,
             "service_sku": service_sku,
             "billable_value": billable_value,
             "ph_value": ph_value,
@@ -1273,8 +1313,9 @@ class SpaManagerViews:
             return False
         submitted_token = _first(form, "csrf_token")
         return bool(submitted_token) and secrets.compare_digest(
-            submitted_token,
-            getattr(session, "csrf_token"),
+            # Bytes, because compare_digest raises on non-ASCII text.
+            submitted_token.encode("utf-8"),
+            getattr(session, "csrf_token").encode("utf-8"),
         )
 
     def _send_error_page(
@@ -1315,6 +1356,11 @@ class SpaManagerViews:
         response.headers["Content-Type"] = "text/html; charset=utf-8"
         self.response = response
 
+    def _forbid_browser_storage(self) -> None:
+        """Keep a page that shows a gate or lockbox code out of browser caches."""
+        if self.response is not None:
+            self.response.headers["Cache-Control"] = "no-store"
+
     def _csrf_token(self) -> str:
         """Return the CSRF token for the live session, or an empty string."""
         session = self._session()
@@ -1344,8 +1390,8 @@ def _username_error(username: str) -> str:
 
 def _password_error(password: str, confirmation: str) -> str:
     """Return why a new password is unacceptable, or an empty string."""
-    if len(password) < 8:
-        return "Password must contain at least 8 characters."
+    if len(password) < PASSWORD_MIN_LENGTH:
+        return f"Password must contain at least {PASSWORD_MIN_LENGTH} characters."
     if password != confirmation:
         return "Passwords do not match."
     return ""

@@ -18,11 +18,11 @@
   <label>Role<select name="role">{{ select_options(role_options, role) }}</select></label>
   {% endif %}
   {% if user %}
-  {{ password_field("password", "New password (at least 8 characters, blank keeps the current one)") }}
+  {{ password_field("password", "New password (at least " ~ PASSWORD_MIN_LENGTH ~ " characters, blank keeps the current one)") }}
   {{ password_field("confirmation", "Confirm new password") }}
   <p>Changing the password signs this user out.</p>
   {% else %}
-  {{ password_field("password", "Password (at least 8 characters)", True) }}
+  {{ password_field("password", "Password (at least " ~ PASSWORD_MIN_LENGTH ~ " characters)", True) }}
   {{ password_field("confirmation", "Confirm password", True) }}
   {% endif %}
   <div class="form-actions">

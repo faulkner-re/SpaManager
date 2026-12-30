@@ -6,6 +6,7 @@ Security helpers for authentication and sensitive JSON fields.
 from __future__ import annotations
 
 import hashlib
+import ipaddress
 import os
 import secrets
 import threading
@@ -20,10 +21,15 @@ from flask import abort, current_app, redirect, request
 
 PASSWORD_ITERATIONS = 600_000
 SALT_BYTES = 16
+PASSWORD_MIN_LENGTH = 12
+# Matches no password. Checked for unknown usernames so that login takes the
+# same time whether or not the username exists.
+UNUSABLE_PASSWORD_HASH = f"pbkdf2_sha256${PASSWORD_ITERATIONS}${'0' * 32}$unusable"
 SESSION_BYTES = 32
 ENCRYPTED_VALUE_PREFIX = "encrypted:v1:"
 LOGIN_ATTEMPT_LIMIT = 10
 LOGIN_WINDOW_SECONDS = 15 * 60
+IPV6_CLIENT_PREFIX = 64
 USER = "user"
 # Keep the persisted manager value compatible with existing administrator records.
 MANAGER = "admin"
@@ -54,8 +60,10 @@ class SecretManager:
         else:
             key_file.parent.mkdir(parents=True, exist_ok=True)
             key = Fernet.generate_key()
-            key_file.write_bytes(key)
-            os.chmod(key_file, 0o600)
+            # Create it private: a later chmod would leave it readable for a moment.
+            descriptor = os.open(key_file, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(descriptor, "wb") as key_stream:
+                key_stream.write(key)
 
         try:
             fernet = Fernet(key)
@@ -67,8 +75,6 @@ class SecretManager:
         """Encrypt a sensitive text value."""
         if not value:
             return ""
-        if value.startswith(ENCRYPTED_VALUE_PREFIX):
-            return value
         return ENCRYPTED_VALUE_PREFIX + self.fernet.encrypt(value.encode("utf-8")).decode("ascii")
 
     def decrypt(self, value: str) -> str:
@@ -180,8 +186,33 @@ class SessionStore:
             self._sessions.pop(token, None)
 
 
+def is_loopback(address: str) -> bool:
+    """Return whether a client address belongs to this host."""
+    try:
+        return ipaddress.ip_address(address).is_loopback
+    except ValueError:
+        return False
+
+
+def _throttle_key(client: str) -> str:
+    """Return the address or network that shares one login limit.
+
+    One IPv6 customer usually controls a whole /64, so single addresses there
+    would give an attacker an endless supply of fresh limits.
+    """
+    try:
+        address = ipaddress.ip_address(client)
+    except ValueError:
+        return client
+    if address.version == 4:
+        return str(address)
+    if address.ipv4_mapped is not None:
+        return str(address.ipv4_mapped)
+    return str(ipaddress.IPv6Network((int(address), IPV6_CLIENT_PREFIX), strict=False))
+
+
 class LoginThrottle:
-    """Limit failed logins per client address, in memory."""
+    """Limit failed logins per client address or IPv6 /64, in memory."""
 
     def __init__(self) -> None:
         self._attempts: dict[str, list[float]] = {}
@@ -196,7 +227,7 @@ class LoginThrottle:
         now = time.monotonic()
         with self._lock:
             self._remove_expired(now)
-            attempts = self._attempts.setdefault(client, [])
+            attempts = self._attempts.setdefault(_throttle_key(client), [])
             if len(attempts) >= LOGIN_ATTEMPT_LIMIT:
                 return False
             attempts.append(now)
@@ -205,7 +236,7 @@ class LoginThrottle:
     def clear(self, client: str) -> None:
         """Forget a client's attempts."""
         with self._lock:
-            self._attempts.pop(client, None)
+            self._attempts.pop(_throttle_key(client), None)
 
     def _remove_expired(self, now: float) -> None:
         """Drop old attempts and clients with none left. Caller holds the lock."""

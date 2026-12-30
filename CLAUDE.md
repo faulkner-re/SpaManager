@@ -39,6 +39,14 @@ Templates are rendered with Jinja2 autoescaping through `flask.render_template`.
 - Never pass `password_hash` to a template; use `_user_summary`.
 - `_send_template` sets `is_manager`. Wrap every link or button that leads to a manager route in `{% if is_manager %}`. Pages rendered without it (errors) count as not a manager. `detail_page` shows Edit only when given an edit path. `USER` keeps visit Add and Edit.
 
+### Security rules
+
+- `/setup` works only from loopback (`_refuse_remote_setup`). The reverse proxy must send `X-Forwarded-For`, or every visitor looks local.
+- `reject_other_sites` in `app.py` blocks cross-site POSTs and logouts. Session forms still need the CSRF token.
+- Requests are capped at `MAX_REQUEST_BYTES`; raise it before adding uploads.
+- Call `_forbid_browser_storage` on any page that shows a gate or lockbox code.
+- Log client addresses for failed logins, never usernames.
+
 ### Domain model
 
 `Customer -> Property -> Hot Tub -> Visit`. Keep these as separate records (a hot tub can change ownership when a property sells). Visits keep timestamped history for readings, chemicals, and notes.
