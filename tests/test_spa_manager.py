@@ -15,7 +15,7 @@ from flask import abort
 from jinja2 import Environment, FileSystemLoader
 from werkzeug.serving import make_server as make_werkzeug_server
 
-from app import create_app, main
+from app import MAX_REQUEST_BYTES, create_app, main
 from config import (
     ApplicationSettings,
     load_settings,
@@ -36,6 +36,7 @@ from spa_manager_security import (
     hash_password,
     login_required,
     protect_route,
+    UNUSABLE_PASSWORD_HASH,
     USER,
     verify_password,
 )
@@ -1442,8 +1443,8 @@ class AccessibilityHttpTests(unittest.TestCase):
         self.assertIn("Record saved.", body)
 
 
-class UserManagementTests(unittest.TestCase):
-    """Test the manager-only user pages."""
+class SignedInTestCase(unittest.TestCase):
+    """Provide an app with a signed-in manager and one staff user."""
 
     def setUp(self) -> None:
         self.temporary_directory = tempfile.TemporaryDirectory()
@@ -1507,6 +1508,10 @@ class UserManagementTests(unittest.TestCase):
 
     def _user(self, username: str) -> dict[str, object]:
         return self.repository.find_user(username)
+
+
+class UserManagementTests(SignedInTestCase):
+    """Test the manager-only user pages."""
 
     def test_pages_show_role_labels_and_never_hashes_or_passwords(self) -> None:
         for path in ("/users", "/users/new", f"/users/{self.staff['id']}/edit"):
@@ -1790,6 +1795,141 @@ class UserManagementTests(unittest.TestCase):
         self.assertEqual(len(self.repository.list_records("users")), 2)
 
 
+class HardeningTests(SignedInTestCase):
+    """Test defenses against automated attacks and page-breaking input."""
+
+    REMOTE = {"REMOTE_ADDR": "203.0.113.9"}
+
+    def _remove_users(self) -> None:
+        for user in self.repository.list_records("users"):
+            self.repository.delete_record("users", str(user["id"]))
+        self.client.delete_cookie("spa_manager_session")
+
+    def _create_visit_chain(self) -> tuple[dict[str, object], ...]:
+        customer = self.repository.create_record(
+            "customers", {"first_name": "Alex", "last_name": "Customer"}
+        )
+        prop = self.repository.create_record(
+            "properties",
+            {"customer_id": customer["id"], "street_address": "1 Main", "city": "Town"},
+        )
+        tub = self.repository.create_record("hot_tubs", {"property_id": prop["id"]})
+        visit = self.repository.create_record(
+            "visits",
+            {
+                "customer_id": customer["id"],
+                "property_id": prop["id"],
+                "hot_tub_id": tub["id"],
+                "date": "2026-01-01",
+            },
+        )
+        return customer, prop, tub, visit
+
+    def test_setup_is_refused_to_remote_visitors(self) -> None:
+        self._remove_users()
+        form = {
+            "username": "intruder",
+            "password": "test-password",
+            "confirmation": "test-password",
+        }
+
+        for response in (
+            self.client.get("/setup", environ_overrides=self.REMOTE),
+            self.client.post("/setup", data=form, environ_overrides=self.REMOTE),
+        ):
+            self.assertEqual(response.status_code, 403)
+        self.assertFalse(self.repository.has_users())
+        self.assertEqual(self.client.post("/setup", data=form).status_code, 303)
+
+    def test_other_sites_cannot_post_or_log_out(self) -> None:
+        for site in ("cross-site", "same-site"):
+            headers = {"Sec-Fetch-Site": site}
+            for response in (
+                self.client.post("/login", data={}, headers=headers),
+                self.client.get("/logout", headers=headers),
+            ):
+                self.assertEqual(response.status_code, 403)
+        self.assertIsNotNone(self.session_store.get(self.token))
+        response = self.client.get("/logout", headers={"Sec-Fetch-Site": "same-origin"})
+        self.assertEqual(response.status_code, 303)
+        self.assertIsNone(self.session_store.get(self.token))
+
+    def test_large_requests_are_refused(self) -> None:
+        response = self.client.post(
+            "/login", data={"username": "a" * (MAX_REQUEST_BYTES + 1)}
+        )
+
+        self.assertEqual(response.status_code, 413)
+
+    def test_unknown_username_still_checks_a_password(self) -> None:
+        with mock.patch(
+            "spa_manager_views.verify_password", return_value=False
+        ) as verify, self.assertLogs("spa_manager_views", "WARNING") as logs:
+            self.client.post("/login", data={"username": "typed-secret", "password": "x"})
+
+        verify.assert_called_once_with("x", UNUSABLE_PASSWORD_HASH)
+        self.assertNotIn("typed-secret", "".join(logs.output))
+        self.assertFalse(verify_password("", UNUSABLE_PASSWORD_HASH))
+
+    def test_security_headers(self) -> None:
+        response = self.client.get("/customers")
+        self.assertEqual(response.headers["Cache-Control"], "private, no-cache")
+        self.assertIn("form-action 'self'", response.headers["Content-Security-Policy"])
+        self.assertNotIn("Strict-Transport-Security", response.headers)
+        secure = self.client.get("/login", base_url="https://localhost")
+        self.assertIn("max-age=", secure.headers["Strict-Transport-Security"])
+
+        prop = self._create_visit_chain()[1]
+        for path in (f"/properties/{prop['id']}", f"/properties/{prop['id']}/edit"):
+            self.assertEqual(self.client.get(path).headers["Cache-Control"], "no-store")
+
+    def test_malformed_ids_and_tokens_are_not_server_errors(self) -> None:
+        for record_id in ("a%5Cb", "..", "a" * 400):
+            response = self.client.get(f"/customers/{record_id}")
+            self.assertEqual(response.status_code, 404)
+        response = self.client.post("/customers", data={"csrf_token": "\u00e9"})
+        self.assertEqual(response.status_code, 400)
+
+    def test_access_code_that_looks_encrypted_is_still_encrypted(self) -> None:
+        prop = self._create_visit_chain()[1]
+        code = "encrypted:v1:1234"
+        self.repository.update_record("properties", str(prop["id"]), {"access_code": code})
+
+        self.assertEqual(
+            self.repository.get_record("properties", str(prop["id"]))["access_code"], code
+        )
+
+    def test_records_named_by_old_visits_cannot_be_deleted(self) -> None:
+        customer, prop, tub, _visit = self._create_visit_chain()
+        new_owner = self.repository.create_record(
+            "customers", {"first_name": "New", "last_name": "Owner"}
+        )
+        new_property = self.repository.create_record(
+            "properties",
+            {"customer_id": new_owner["id"], "street_address": "2 Main", "city": "Town"},
+        )
+        self.repository.update_record(
+            "hot_tubs", str(tub["id"]), {"property_id": new_property["id"]}
+        )
+        with self.assertRaises(DataValidationError):
+            self.repository.delete_record("properties", str(prop["id"]))
+        self.repository.update_record(
+            "properties", str(prop["id"]), {"customer_id": new_owner["id"]}
+        )
+        with self.assertRaises(DataValidationError):
+            self.repository.delete_record("customers", str(customer["id"]))
+        self.assertEqual(self.client.get("/dashboard").status_code, 200)
+
+    def test_visit_status_must_be_known(self) -> None:
+        tub = self._create_visit_chain()[2]
+        sku = next(iter(load_service_prices()))
+        for status, expected in (("junk", 400), ("Completed", 303)):
+            response = self._post(
+                "/visits", hot_tub_id=str(tub["id"]), service_sku=sku, status=status
+            )
+            self.assertEqual(response.status_code, expected)
+
+
 class RouteProtectionTests(unittest.TestCase):
     """Test reusable authentication and role protection for Flask routes."""
 
@@ -2050,6 +2190,7 @@ class ServerTests(unittest.TestCase):
             trusted_proxy_count=1,
             trusted_proxy_headers={"x-forwarded-for", "x-forwarded-proto"},
             clear_untrusted_proxy_headers=True,
+            max_request_body_size=MAX_REQUEST_BYTES,
         )
 
 
@@ -2071,6 +2212,16 @@ class LoginThrottleTests(unittest.TestCase):
 
         self.assertFalse(throttle.allow("192.0.2.1"))
         self.assertTrue(throttle.allow("192.0.2.2"))
+
+    def test_ipv6_network_shares_one_limit(self) -> None:
+        throttle = LoginThrottle()
+        for host in range(LOGIN_ATTEMPT_LIMIT):
+            self.assertTrue(throttle.allow(f"2001:db8:1:2::{host:x}"))
+
+        self.assertFalse(throttle.allow("2001:db8:1:2:ffff::1"))
+        self.assertTrue(throttle.allow("2001:db8:1:3::1"))
+        throttle.clear("2001:db8:1:2::1")
+        self.assertTrue(throttle.allow("2001:db8:1:2::2"))
 
     def test_attempts_expire_and_are_pruned(self) -> None:
         throttle = LoginThrottle()

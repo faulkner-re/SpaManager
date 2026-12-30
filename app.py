@@ -6,7 +6,7 @@ import logging
 import os
 import uuid
 
-from flask import Flask, Response, render_template, request, send_from_directory
+from flask import Flask, Response, abort, render_template, request, send_from_directory
 from waitress import serve
 
 from config import (
@@ -21,6 +21,7 @@ from spa_manager_views import (
 )
 from spa_manager_security import (
     MANAGER,
+    PASSWORD_MIN_LENGTH,
     SecretManager,
     SessionStore,
     login_required,
@@ -30,6 +31,9 @@ from spa_manager_storage import NOTE_MAX_LENGTH, JsonRepository
 
 STATIC_DIRECTORY = APP_ROOT / "static"
 LOGGER = logging.getLogger(__name__)
+# Far above the largest form. Without a limit, waitress accepts 1 GiB from anyone.
+MAX_REQUEST_BYTES = 64 * 1024
+HSTS_SECONDS = 365 * 24 * 60 * 60
 
 
 def create_app(application: SpaManagerApplication | None = None) -> Flask:
@@ -50,8 +54,22 @@ def create_app(application: SpaManagerApplication | None = None) -> Flask:
         template_folder=str(APP_ROOT / "templates"),
     )
     app.config["SPA_MANAGER_APPLICATION"] = application
+    app.config["MAX_CONTENT_LENGTH"] = MAX_REQUEST_BYTES
     app.extensions["spa_manager"] = application
     app.jinja_env.globals["NOTE_MAX_LENGTH"] = NOTE_MAX_LENGTH
+    app.jinja_env.globals["PASSWORD_MIN_LENGTH"] = PASSWORD_MIN_LENGTH
+
+    @app.before_request
+    def reject_other_sites() -> None:
+        """Refuse changes and logouts that a browser says another site started.
+
+        This covers login and setup, which have no session for a CSRF token.
+        Clients that do not send Sec-Fetch-Site still need the CSRF token.
+        """
+        if request.method in ("GET", "HEAD", "OPTIONS") and request.path != "/logout":
+            return
+        if request.headers.get("Sec-Fetch-Site", "") in ("cross-site", "same-site"):
+            abort(403)
 
     @app.after_request
     def add_security_headers(response: Response) -> Response:
@@ -62,8 +80,16 @@ def create_app(application: SpaManagerApplication | None = None) -> Flask:
             "Content-Security-Policy",
             "default-src 'self'; style-src 'self' https://fonts.bunny.net; "
             "font-src 'self' https://fonts.bunny.net; script-src 'self'; "
+            "object-src 'none'; base-uri 'none'; form-action 'self'; "
             "frame-ancestors 'none'",
         )
+        # Pages hold customer data: make browsers recheck the session every time.
+        response.headers.setdefault("Cache-Control", "private, no-cache")
+        if request.is_secure:
+            response.headers.setdefault(
+                "Strict-Transport-Security",
+                f"max-age={HSTS_SECONDS}",
+            )
         return response
 
     @app.errorhandler(400)
@@ -469,6 +495,7 @@ def main() -> None:
         trusted_proxy_count=1,
         trusted_proxy_headers={"x-forwarded-for", "x-forwarded-proto"},
         clear_untrusted_proxy_headers=True,
+        max_request_body_size=MAX_REQUEST_BYTES,
     )
 
 

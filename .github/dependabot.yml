@@ -1,0 +1,7 @@
+# Opens a pull request when a dependency has a new version.
+version: 2
+updates:
+  - package-ecosystem: pip
+    directory: /
+    schedule:
+      interval: weekly

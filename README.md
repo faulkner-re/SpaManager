@@ -56,7 +56,7 @@ For one Linux host with systemd, Python 3 (with `venv`), Git, and [Caddy](https:
    sudo systemctl status spa_manager
    ```
 
-5. **Before exposing the site,** create the first manager account. Whoever reaches `/setup` first owns the app. From your own computer, open an SSH tunnel:
+5. **Before exposing the site,** create the first manager account. Whoever completes `/setup` first owns the app, so it only accepts visitors from the server itself. From your own computer, open an SSH tunnel:
 
    ```bash
    ssh -L 5280:127.0.0.1:5280 you@your-server
@@ -80,7 +80,22 @@ For one Linux host with systemd, Python 3 (with `venv`), Git, and [Caddy](https:
    sudo ufw enable
    ```
 
-Restarting the service logs everyone out, because sessions are kept in memory. After 10 failed logins from one address within 15 minutes, further logins from it are refused until the window passes (a restart also clears this).
+Restarting the service logs everyone out, because sessions are kept in memory. After 10 failed logins from one address (or one IPv6 /64 network) within 15 minutes, further logins from it are refused until the window passes (a restart also clears this).
+
+### Protecting the server
+
+Bots attack every public server. The app cannot protect the machine under it, so also:
+
+- Turn off SSH password logins. Confirm that your key works in a second session first, then set `PasswordAuthentication no` in `/etc/ssh/sshd_config` and reload SSH.
+- Turn on automatic security updates (Debian/Ubuntu: `sudo apt install unattended-upgrades`).
+- Use a unique passphrase from a password manager for every SpaManager account.
+- Run the update steps below regularly. They also update the Python packages.
+
+Failed and refused logins are logged with the client address:
+
+```bash
+sudo journalctl -u spa_manager | grep Login
+```
 
 ### Updating
 
@@ -88,7 +103,7 @@ Restarting the service logs everyone out, because sessions are kept in memory. A
 sudo systemctl start spa_manager-backup
 cd /opt/spa_manager
 sudo git pull --ff-only
-sudo .venv/bin/python -m pip install -r requirements.txt
+sudo .venv/bin/python -m pip install --upgrade --upgrade-strategy eager -r requirements.txt
 sudo cp example_data/spa_manager.service example_data/spa_manager-backup.service example_data/spa_manager-backup.timer /etc/systemd/system/
 sudo systemctl daemon-reload
 sudo systemctl restart spa_manager

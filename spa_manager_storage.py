@@ -20,6 +20,7 @@ from typing import Iterator, Optional
 from spa_manager_security import USER_ROLES, SecretManager
 
 SCHEMA_VERSION = 1
+RECORD_ID_PATTERN = re.compile(r"[A-Za-z0-9_-]{1,64}")
 
 NOTE_MAX_LENGTH = 512
 # spa_manager-backup.service skips its run while this file exists in the data
@@ -145,8 +146,10 @@ class JsonRepository:
         entity_name: str,
         record_id: str,
     ) -> Optional[dict[str, object]]:
-        """Load one record by ID."""
+        """Load one record by ID. A malformed ID is treated as not found."""
         self._validate_entity_name(entity_name)
+        if RECORD_ID_PATTERN.fullmatch(record_id) is None:
+            return None
         record_path = self._record_path(entity_name, record_id)
         if not record_path.exists():
             return None
@@ -320,7 +323,7 @@ class JsonRepository:
 
     def _record_path(self, entity_name: str, record_id: str) -> Path:
         """Return the safe path for a record ID."""
-        if not record_id or "/" in record_id or "\\" in record_id:
+        if RECORD_ID_PATTERN.fullmatch(record_id) is None:
             raise DataValidationError("Invalid record id")
         return self.data_directory / entity_name / f"{record_id}.json"
 
@@ -540,20 +543,23 @@ class JsonRepository:
                     )
 
     def _validate_delete(self, entity_name: str, record_id: str) -> None:
-        """Prevent deleting a record that still has required children."""
+        """Prevent deleting a record that other records still reference.
+
+        Visits keep the property and customer from the day of the visit, which
+        can differ from the hot tub's current ones. A visit left pointing at a
+        deleted record fails to load and breaks every page that lists visits.
+        """
         relationship_targets = {
-            "customers": ("properties", "customer_id"),
-            "properties": ("hot_tubs", "property_id"),
-            "hot_tubs": ("visits", "hot_tub_id"),
+            "customers": (("properties", "customer_id"), ("visits", "customer_id")),
+            "properties": (("hot_tubs", "property_id"), ("visits", "property_id")),
+            "hot_tubs": (("visits", "hot_tub_id"),),
         }
-        if entity_name not in relationship_targets:
-            return
-        child_entity, relationship_field = relationship_targets[entity_name]
-        for child in self.list_records(child_entity):
-            if str(child.get(relationship_field)) == record_id:
-                raise DataValidationError(
-                    f"Cannot delete {entity_name[:-1]} while child records exist"
-                )
+        for child_entity, relationship_field in relationship_targets.get(entity_name, ()):
+            for child in self.list_records(child_entity):
+                if str(child.get(relationship_field)) == record_id:
+                    raise DataValidationError(
+                        f"Cannot delete {entity_name[:-1]} while child records exist"
+                    )
 
     def _encrypt_sensitive_fields(
         self,

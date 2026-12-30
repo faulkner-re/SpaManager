@@ -18,6 +18,28 @@ UMask=0077
 ProtectSystem=strict
 ProtectHome=true
 ReadWritePaths=/opt/spa_manager/data
+# Contain the process if it is ever compromised.
+CapabilityBoundingSet=
+LockPersonality=true
+PrivateDevices=true
+ProtectClock=true
+ProtectControlGroups=true
+ProtectHostname=true
+ProtectKernelLogs=true
+ProtectKernelModules=true
+ProtectKernelTunables=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+# The app only talks to Caddy on this host. Remove both lines if you ever set
+# SPA_MANAGER_HOST to something other than 127.0.0.1.
+IPAddressDeny=any
+IPAddressAllow=localhost
+MemoryMax=512M
+TasksMax=64
 
 [Install]
 WantedBy=multi-user.target
