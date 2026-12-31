@@ -134,3 +134,9 @@ sudo systemctl start spa_manager
 ```
 
 `.env` must hold the same key that was in use when the backup was made. If you use the key file instead, copy your saved `.secret-key` into `data` before the `chown`. Once you have checked the restored records, delete `data.old`.
+
+## License
+
+SpaManager is source-available under the [MIT License with the Commons Clause](LICENSE). You may use it to run your own business, change it, and share it for free. You may not sell it, or charge others for hosting or supporting it.
+
+Versions released before this change were under the Unlicense, and stay that way.
