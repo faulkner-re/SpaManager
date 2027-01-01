@@ -7,7 +7,7 @@
   <form method="post" action="/visits/save" class="form-grid visit-form">
     {{ csrf_field(csrf_token) }}
     <input type="hidden" name="id" value="{{ record_id }}">
-    <label>Hot tub
+    <label>Equipment
       <select name="hot_tub_id" required>{{ select_options(hot_tub_options, default_hot_tub) }}</select>
     </label>
     {{ date_field("date", "Date", date, True) }}

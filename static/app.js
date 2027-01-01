@@ -104,8 +104,30 @@ function initNoteToggles() {
   });
 }
 
+/**
+ * Show only the field groups that fit the selected equipment type.
+ * Disabled groups are not submitted; the server also drops their values.
+ */
+function initEquipmentType() {
+  const select = document.querySelector("[data-equipment-type]");
+
+  if (!select) return;
+
+  const update = () => {
+    document.querySelectorAll("[data-fits-types]").forEach((group) => {
+      const fits = group.dataset.fitsTypes.split("|").includes(select.value);
+      group.hidden = !fits;
+      group.disabled = !fits;
+    });
+  };
+
+  select.addEventListener("change", update);
+  update();
+}
+
 document.addEventListener("DOMContentLoaded", () => {
   initCustomerContext();
   initValidation();
   initNoteToggles();
+  initEquipmentType();
 });

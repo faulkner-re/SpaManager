@@ -8,7 +8,9 @@ Built on Python3 Flask with waitress. Meant to be hosted behind Caddy Web Server
 
 Records link in the following order.
 
-`Customer -> Property -> Hot Tub -> Visit`
+`Customer -> Property -> Equipment -> Visit`
+
+Equipment is a hot tub, pool or fountain.
 
 ## Images
 
@@ -150,7 +152,7 @@ An archive from before the move to SQLite holds JSON files. After restoring one,
 
 ### CSV export and import
 
-For working with customers, properties, hot tubs and visits in a spreadsheet. **CSV files are not a full backup:** they leave out user accounts.
+For working with customers, properties, equipment and visits in a spreadsheet. Equipment of every type is in `hot_tubs.csv`. **CSV files are not a full backup:** they leave out user accounts.
 
 ```bash
 cd /opt/spa_manager

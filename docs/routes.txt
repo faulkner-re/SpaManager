@@ -91,29 +91,29 @@ POST /properties/save
 POST /properties/<property_id>/delete
      Delete a property. Administrators only.
 
-Hot tubs
---------
+Equipment (hot tubs, pools, and fountains)
+-----------------------------------------
 
 GET  /hot-tubs
-     Render the hot-tub list. Optional query parameter:
+     Render the equipment list. Optional query parameter:
      property_id=<property_id>.
 
 GET  /hot-tubs/new
-     Render the new-hot-tub form. Optional query parameter:
+     Render the new-equipment form. Optional query parameter:
      property_id=<property_id>. Administrators only.
 
 GET  /hot-tubs/<hot_tub_id>
-     Render a hot-tub detail page.
+     Render an equipment detail page.
 
 GET  /hot-tubs/<hot_tub_id>/edit
-     Render the edit-hot-tub form. Administrators only.
+     Render the edit-equipment form. Administrators only.
 
 POST /hot-tubs
 POST /hot-tubs/save
-     Create or update a hot tub. Administrators only.
+     Create or update equipment. Administrators only.
 
 POST /hot-tubs/<hot_tub_id>/delete
-     Delete a hot tub. Administrators only.
+     Delete equipment. Administrators only.
 
 Visits
 ------
@@ -162,7 +162,7 @@ All application routes except /login, /setup, /logout, and the static
 resources require an authenticated session. The /health endpoint is also
 behind the authenticated application-route check. Users can view application
 records and create or edit visits, but only administrators can access
-settings or create, edit, or delete customers, properties, hot tubs, and
+settings or create, edit, or delete customers, properties, equipment, and
 visits. Mutating POST routes require the session's CSRF token. Missing user
 roles do not grant administrator access.
 

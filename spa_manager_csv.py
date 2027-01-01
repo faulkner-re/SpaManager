@@ -47,7 +47,7 @@ COLUMNS = {
         "power_access_note", "notes", "created_at", "updated_at",
     ),
     "hot_tubs": (
-        "id", "property_id", "tub_nickname", "make", "model", "serial_number",
+        "id", "property_id", "equipment_type", "tub_nickname", "make", "model", "serial_number",
         "year", "gallons", "primary_sanitizer_type", "secondary_sanitizers",
         "cover_width_inches", "cover_height_inches", "cover_depth_inches",
         "warranty_details", "notes", "created_at", "updated_at",
