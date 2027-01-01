@@ -12,6 +12,8 @@ Records link in the following order.
 
 Equipment is a hot tub, pool or fountain.
 
+Completing a visit schedules the next one from the property's visit frequency, counted from the scheduled date. One Off, or no frequency, schedules nothing. Cancelling a visit ends the schedule until you add a visit again.
+
 ## Images
 
 ![Dashboard](docs/spa_man_dashboard.png)

@@ -113,8 +113,17 @@ class SpaManagerApplication:
         self.service_prices = service_prices
         self.login_throttle = LoginThrottle()
 
+READING_FIELDS = (
+    "ph_value",
+    "free_chlorine",
+    "total_chlorine",
+    "total_alkalinity",
+    "water_temperature",
+    "calcium_hardness",
+)
 NOTICE_MESSAGES = {
     "saved": "Record saved.",
+    "saved-next": "Record saved. The next visit is scheduled.",
     "deleted": "Record deleted.",
     "backups-on": "Daily backups are on.",
     "backups-off": "Daily backups are off.",
@@ -1230,25 +1239,29 @@ class SpaManagerViews:
         }
         record_id = _first(form, "id").strip()
         try:
-            if record_id:
-                existing = self.application.repository.get_record("visits", record_id)
-                if existing is None:
-                    raise KeyError("Visit not found")
-                fields["timestamp"] = str(existing.get("timestamp") or fields["timestamp"])
-                self.application.repository.update_record("visits", record_id, fields)
-            else:
-                self.application.repository.create_record("visits", fields)
+            next_visit_created = self.application.repository.save_visit(
+                record_id, fields, _today_string()
+            )
         except (DataValidationError, KeyError) as error:
             self._send_error_page(str(error))
             return
-        self._redirect(_with_notice(f"/visits?hot_tub_id={hot_tub_id}", "saved"))
+        notice = "saved-next" if next_visit_created else "saved"
+        self._redirect(_with_notice(f"/visits?hot_tub_id={hot_tub_id}", notice))
 
     def _previous_visit(self, hot_tub_id: str) -> Optional[dict[str, object]]:
-        """Return the newest prior visit for prefill, never as an update target."""
+        """Return the newest prior visit for prefill, never as an update target.
+
+        Scheduled visits without readings are skipped: they have nothing to copy,
+        and the one created for a completed visit is always the newest.
+        """
         visits = [
             visit
             for visit in self.application.repository.list_records("visits")
             if str(visit.get("hot_tub_id")) == hot_tub_id
+            and (
+                str(visit.get("status", "")) != "Scheduled"
+                or any(visit.get(reading) for reading in READING_FIELDS)
+            )
         ]
         visits.sort(
             key=lambda visit: (
