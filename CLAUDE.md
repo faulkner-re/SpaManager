@@ -9,18 +9,20 @@ python3 -m venv .venv && source .venv/bin/activate
 python -m pip install -r requirements.txt     # runtime: Flask, waitress, cryptography
 python app.py                                 # serves on config.ini host/port (default 127.0.0.1:5280)
 python -m unittest discover tests             # all tests (stdlib unittest, no pytest)
-python -m unittest tests.test_spa_manager.JsonRepositoryTests.<test_name>   # single test
+python -m unittest tests.test_spa_manager.SqliteRepositoryTests.<test_name>   # single test
 ```
 
 No linter or formatter is configured. `.github/copilot-instructions.md` is partly stale (it says `app.py` is an empty placeholder); the app is fully implemented.
 
 ## Architecture
 
-Flask app with JSON file storage and Jinja2 templates. Keep dependencies minimal: do not add a framework or package without a concrete need.
+Flask app with SQLite storage and Jinja2 templates. Keep dependencies minimal: do not add a framework or package without a concrete need.
 
-- `app.py` — Flask application factory `create_app()` and the routes. Wires settings, `SecretManager`, `JsonRepository`, `SessionStore`, and SKU prices into a `SpaManagerApplication`. Applies security headers and error pages. Version comes from `release.ini`.
+- `app.py` — Flask application factory `create_app()` and the routes. Wires settings, `SecretManager`, `SqliteRepository`, `SessionStore`, and SKU prices into a `SpaManagerApplication`. Applies security headers and error pages. Version comes from `release.ini`.
 - `spa_manager_views.py` — `SpaManagerViews`: one method per page or action (`_serve_*`, `_save_*`). Each method builds plain data (dicts, lists, strings, booleans) and sends it with `_send_template`, which calls `flask.render_template`. Display-name helpers (`_customer_display_name`, `_property_display_address`, etc.) return text and live here too. Validation helpers (`_is_valid_*`) and the previous-visit prefill also live here.
-- `spa_manager_storage.py` — `JsonRepository`: file-backed persistence, per-entity normalization/validation (`_normalize_*_record`, `DataValidationError`), enum-like `frozenset` constants for allowed values.
+- `spa_manager_storage.py` — `SqliteRepository`: persistence in `<data_directory>/spa_manager.db` through stdlib `sqlite3`. One table per entity: each row is a JSON document plus generated, indexed link columns with foreign keys. Relationship checks and the write share one transaction (`_transaction`). Also holds per-entity normalization/validation (`_normalize_*_record`, `DataValidationError`), enum-like `frozenset` constants for allowed values.
+- `spa_manager_migrate.py` — one-time copy of the old JSON record files into SQLite. `app.py` refuses to start while JSON records exist without a database (`has_unmigrated_json`).
+- `spa_manager_backup.py` — stdlib-only script run as root by `spa_manager-backup.service`. Snapshots the database with SQLite's backup API; never `tar` the live file. Leaves out the encryption key.
 - `spa_manager_security.py` — `SecretManager` (Fernet encryption of sensitive fields, e.g. gate/lockbox codes), password hashing, `SessionStore`, `LoginThrottle`, and the route decorators `login_required` / `protect_route`. Sessions and throttle state are in memory, so run one process.
 - `templates/` — all HTML. `base.html` is the application layout (nav, `aria-current`, the notice, the `#validation-instructions` paragraph). Each page extends it and sets `{% block title %}` and `{% block content %}`. Pages live in `customers/`, `properties/`, `hot_tubs/`, `visits/`, `users/`, plus `dashboard.html`, `settings.html`, `error.html`, `delete_confirm.html`, `setup_complete.html`, and the standalone `login.html` and `setup.html`. `errors/` holds the HTTP error pages.
 - `templates/components/` — shared macros. `forms.html` holds every form control (`text_field`, `phone_field`, `email_field`, `date_field`, `time_field`, `number_field`, `password_field`, `text_area`, `simple_checkbox`, `checkbox_with_note`, `select_options`, `csrf_field`, `delete_button`). Other files hold `detail.html`, `summary_card.html`, `visit_summary.html`, `customer_context_card.html`, and `empty_row.html`.
@@ -33,7 +35,7 @@ Templates are rendered with Jinja2 autoescaping through `flask.render_template`.
 ### Roles
 
 - Two roles, in `USER_ROLES`: `MANAGER` (persisted as `"admin"`, shown as "Manager") and `USER` ("User"). Routes are the security boundary.
-- `JsonRepository` rejects a bad role on write, not on read, so one bad user file cannot block every login. Such a user gets 403 until a manager repairs it.
+- `SqliteRepository` rejects a bad role on write, not on read, so one bad user record cannot block every login. Such a user gets 403 until a manager repairs it.
 - `/users` is manager only. Usernames are fixed after creation and unique ignoring case. Managers cannot delete themselves or change their own role.
 - Change users only under `USER_WRITE_LOCK` in `spa_manager_views.py`. A password reset or delete ends that user's sessions.
 - Never pass `password_hash` to a template; use `_user_summary`.

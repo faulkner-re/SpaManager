@@ -27,7 +27,7 @@ from spa_manager_security import (
     login_required,
     protect_route,
 )
-from spa_manager_storage import NOTE_MAX_LENGTH, JsonRepository
+from spa_manager_storage import NOTE_MAX_LENGTH, SqliteRepository, has_unmigrated_json
 
 STATIC_DIRECTORY = APP_ROOT / "static"
 LOGGER = logging.getLogger(__name__)
@@ -461,11 +461,17 @@ def _build_application() -> SpaManagerApplication:
     """Build the dependency container from environment and config files."""
     settings = load_settings()
     settings.data_directory.mkdir(parents=True, exist_ok=True)
+    if has_unmigrated_json(settings.data_directory):
+        # Starting now would look like an empty install and reopen /setup.
+        raise SystemExit(
+            "JSON records found but no database. Run once, as the service user: "
+            f"python spa_manager_migrate.py {settings.data_directory}"
+        )
     secret_manager = SecretManager.create(
         settings.data_directory / ".secret-key",
         os.environ.get("SPA_MANAGER_DATA_KEY"),
     )
-    repository = JsonRepository(settings.data_directory, secret_manager)
+    repository = SqliteRepository(settings.data_directory, secret_manager)
     session_store = SessionStore(settings.session_lifetime_seconds)
     service_prices = load_service_prices(settings.sku_file)
     return SpaManagerApplication(

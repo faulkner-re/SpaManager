@@ -7,7 +7,7 @@ ConditionPathExists=!/opt/spa_manager/data/.backups-disabled
 Type=oneshot
 UMask=0077
 # The encryption key is left out on purpose: store it separately.
-ExecStart=/bin/sh -c 'archive=/var/backups/spa_manager/spa_manager-$$(date +%%F).tar.gz; tar -czf "$$archive.partial" --exclude=.secret-key --exclude="*.lock" --exclude="*.tmp" -C /opt/spa_manager data && mv "$$archive.partial" "$$archive"'
+ExecStart=/opt/spa_manager/.venv/bin/python /opt/spa_manager/spa_manager_backup.py /opt/spa_manager/data /var/backups/spa_manager
 # Runs only after a successful backup.
 ExecStart=/usr/bin/find /var/backups/spa_manager -name "spa_manager-*.tar.gz*" -mtime +30 -delete
 NoNewPrivileges=true

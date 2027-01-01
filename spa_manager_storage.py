@@ -1,17 +1,16 @@
 #!/usr/bin/env python3
 """
-JSON file storage for SpaManager records.
+SQLite storage for SpaManager records.
 """
 
 from __future__ import annotations
 
 import json
 import math
-import os
 import re
-import threading
+import sqlite3
 import uuid
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from copy import deepcopy
 from datetime import datetime, timezone
 from pathlib import Path
@@ -20,6 +19,7 @@ from typing import Iterator, Optional
 from spa_manager_security import USER_ROLES, SecretManager
 
 SCHEMA_VERSION = 1
+DATABASE_FILE = "spa_manager.db"
 RECORD_ID_PATTERN = re.compile(r"[A-Za-z0-9_-]{1,64}")
 
 NOTE_MAX_LENGTH = 512
@@ -100,37 +100,93 @@ ENTITY_NAMES = frozenset(
     }
 )
 
-class DataValidationError(ValueError):
-    """Raised when JSON data is malformed or violates the domain model."""
+# Each record is one JSON document, so a new field needs no table change. SQLite
+# derives the link columns from it, so they cannot disagree with the document.
+DATABASE_SCHEMA = """
+CREATE TABLE IF NOT EXISTS customers (
+    id TEXT PRIMARY KEY NOT NULL,
+    record TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS properties (
+    id TEXT PRIMARY KEY NOT NULL,
+    record TEXT NOT NULL,
+    customer_id TEXT NOT NULL REFERENCES customers (id)
+        GENERATED ALWAYS AS (json_extract(record, '$.customer_id')) STORED
+);
+CREATE TABLE IF NOT EXISTS hot_tubs (
+    id TEXT PRIMARY KEY NOT NULL,
+    record TEXT NOT NULL,
+    property_id TEXT NOT NULL REFERENCES properties (id)
+        GENERATED ALWAYS AS (json_extract(record, '$.property_id')) STORED
+);
+CREATE TABLE IF NOT EXISTS visits (
+    id TEXT PRIMARY KEY NOT NULL,
+    record TEXT NOT NULL,
+    customer_id TEXT NOT NULL REFERENCES customers (id)
+        GENERATED ALWAYS AS (json_extract(record, '$.customer_id')) STORED,
+    property_id TEXT NOT NULL REFERENCES properties (id)
+        GENERATED ALWAYS AS (json_extract(record, '$.property_id')) STORED,
+    hot_tub_id TEXT NOT NULL REFERENCES hot_tubs (id)
+        GENERATED ALWAYS AS (json_extract(record, '$.hot_tub_id')) STORED
+);
+CREATE TABLE IF NOT EXISTS users (
+    id TEXT PRIMARY KEY NOT NULL,
+    record TEXT NOT NULL,
+    username TEXT NOT NULL
+        GENERATED ALWAYS AS (json_extract(record, '$.username')) STORED
+);
+CREATE INDEX IF NOT EXISTS properties_customer_id ON properties (customer_id);
+CREATE INDEX IF NOT EXISTS hot_tubs_property_id ON hot_tubs (property_id);
+CREATE INDEX IF NOT EXISTS visits_customer_id ON visits (customer_id);
+CREATE INDEX IF NOT EXISTS visits_property_id ON visits (property_id);
+CREATE INDEX IF NOT EXISTS visits_hot_tub_id ON visits (hot_tub_id);
+CREATE INDEX IF NOT EXISTS users_username ON users (username);
+"""
 
-class JsonRepository:
-    """Store one human-readable JSON file per record."""
+class DataValidationError(ValueError):
+    """Raised when a record is malformed or violates the domain model."""
+
+def has_unmigrated_json(data_directory: Path) -> bool:
+    """Return whether old JSON records exist without a database."""
+    if (data_directory / DATABASE_FILE).exists():
+        return False
+    return any(
+        record_path
+        for entity_name in ENTITY_NAMES
+        for record_path in (data_directory / entity_name).glob("*.json")
+    )
+
+class SqliteRepository:
+    """Store records in one SQLite database file.
+
+    Every operation opens its own connection, so request threads share none.
+    """
 
     def __init__(self, data_directory: Path, secret_manager: SecretManager) -> None:
         self.data_directory = data_directory
         self.secret_manager = secret_manager
-        self._directory_locks: dict[str, threading.RLock] = {}
-        self._directory_locks_guard = threading.RLock()
-        for entity_name in ENTITY_NAMES:
-            (self.data_directory / entity_name).mkdir(parents=True, exist_ok=True)
+        self.data_directory.mkdir(parents=True, exist_ok=True)
+        with closing(self._connect()) as connection:
+            connection.executescript(DATABASE_SCHEMA)
 
     def list_records(self, entity_name: str) -> list[dict[str, object]]:
         """Load and validate every record in an entity collection.
         Args:
-            entity_name: One of the supported JSON collection names.
+            entity_name: One of the supported collection names.
         Returns:
             Records sorted by stable display fields.
         Raises:
-            DataValidationError: If a file is malformed or fails validation.
+            DataValidationError: If a record is malformed or fails validation.
         """
         self._validate_entity_name(entity_name)
-        records: list[dict[str, object]] = []
-        directory = self.data_directory / entity_name
-        lock = self._get_directory_lock(entity_name)
-        with lock:
-            for record_path in sorted(directory.glob("*.json")):
-                record = self._read_record_file(record_path)
-                records.append(record)
+        with closing(self._connect()) as connection:
+            rows = connection.execute(
+                f"SELECT id, record FROM {entity_name} ORDER BY id"
+            ).fetchall()
+        records = [
+            self._parse_record(entity_name, row_id, record_text)
+            for row_id, record_text in rows
+        ]
         records.sort(
             key=lambda record: str(
                 record.get("name")
@@ -148,14 +204,8 @@ class JsonRepository:
     ) -> Optional[dict[str, object]]:
         """Load one record by ID. A malformed ID is treated as not found."""
         self._validate_entity_name(entity_name)
-        if RECORD_ID_PATTERN.fullmatch(record_id) is None:
-            return None
-        record_path = self._record_path(entity_name, record_id)
-        if not record_path.exists():
-            return None
-        lock = self._get_directory_lock(entity_name)
-        with lock:
-            return self._read_record_file(record_path)
+        with closing(self._connect()) as connection:
+            return self._load_record(connection, entity_name, record_id)
 
     def create_record(
         self,
@@ -174,8 +224,9 @@ class JsonRepository:
         new_record["schema_version"] = SCHEMA_VERSION
         new_record["created_at"] = now
         new_record["updated_at"] = now
-        self._validate_relationships(entity_name, new_record)
-        self._write_record(entity_name, new_record)
+        with self._transaction() as connection:
+            self._validate_relationships(connection, entity_name, new_record)
+            self._write_record(connection, entity_name, new_record)
         return deepcopy(new_record)
 
     def update_record(
@@ -186,33 +237,31 @@ class JsonRepository:
     ) -> dict[str, object]:
         """Update one record while preserving immutable IDs and timestamps."""
         self._validate_entity_name(entity_name)
-        existing = self.get_record(entity_name, record_id)
-        if existing is None:
-            raise KeyError(f"{entity_name} record not found: {record_id}")
-        updated = deepcopy(existing)
-        updated.update(deepcopy(changes))
-        if entity_name == "customers":
-            updated["preferred_contact_method"] = str(
-                updated.get("preferred_contact_method") or "Text"
-            ).strip()
-        updated["id"] = record_id
-        updated["schema_version"] = SCHEMA_VERSION
-        updated["updated_at"] = _utc_timestamp()
-        self._validate_relationships(entity_name, updated)
-        self._write_record(entity_name, updated)
+        with self._transaction() as connection:
+            existing = self._load_record(connection, entity_name, record_id)
+            if existing is None:
+                raise KeyError(f"{entity_name} record not found: {record_id}")
+            updated = deepcopy(existing)
+            updated.update(deepcopy(changes))
+            if entity_name == "customers":
+                updated["preferred_contact_method"] = str(
+                    updated.get("preferred_contact_method") or "Text"
+                ).strip()
+            updated["id"] = record_id
+            updated["schema_version"] = SCHEMA_VERSION
+            updated["updated_at"] = _utc_timestamp()
+            self._validate_relationships(connection, entity_name, updated)
+            self._write_record(connection, entity_name, updated)
         return deepcopy(updated)
 
     def delete_record(self, entity_name: str, record_id: str) -> None:
         """Delete a record after checking required child relationships."""
         self._validate_entity_name(entity_name)
-        record = self.get_record(entity_name, record_id)
-        if record is None:
-            raise KeyError(f"{entity_name} record not found: {record_id}")
-        self._validate_delete(entity_name, record_id)
-        record_path = self._record_path(entity_name, record_id)
-        lock = self._get_directory_lock(entity_name)
-        with lock:
-            record_path.unlink(missing_ok=True)
+        with self._transaction() as connection:
+            if self._load_record(connection, entity_name, record_id) is None:
+                raise KeyError(f"{entity_name} record not found: {record_id}")
+            self._validate_delete(connection, entity_name, record_id)
+            connection.execute(f"DELETE FROM {entity_name} WHERE id = ?", (record_id,))
 
     def backups_enabled(self) -> bool:
         """Return whether the daily backup job is allowed to run."""
@@ -235,36 +284,92 @@ class JsonRepository:
 
     def has_users(self) -> bool:
         """Return whether at least one user record exists."""
-        return bool(self.list_records("users"))
+        with closing(self._connect()) as connection:
+            return connection.execute("SELECT 1 FROM users LIMIT 1").fetchone() is not None
 
     def find_user(self, username: str) -> Optional[dict[str, object]]:
         """Find a user by exact username."""
-        for user in self.list_records("users"):
-            if str(user.get("username", "")) == username:
-                return user
-        return None
+        with closing(self._connect()) as connection:
+            row = connection.execute(
+                "SELECT id, record FROM users WHERE username = ? ORDER BY id LIMIT 1",
+                (username,),
+            ).fetchone()
+        if row is None:
+            return None
+        return self._parse_record("users", *row)
 
-    def _read_record_file(self, record_path: Path) -> dict[str, object]:
-        """Read and validate one JSON record file."""
+    def _connect(self) -> sqlite3.Connection:
+        """Open a connection that enforces relationships. The caller closes it."""
+        connection = sqlite3.connect(
+            self.data_directory / DATABASE_FILE,
+            isolation_level=None,
+        )
+        connection.execute("PRAGMA foreign_keys = ON")
+        return connection
+
+    @contextmanager
+    def _transaction(self) -> Iterator[sqlite3.Connection]:
+        """Run a block as the only writer and commit it if nothing raises.
+
+        Closing the connection without a commit rolls the changes back.
+        """
+        with closing(self._connect()) as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            yield connection
+            connection.execute("COMMIT")
+
+    def _load_record(
+        self,
+        connection: sqlite3.Connection,
+        entity_name: str,
+        record_id: str,
+    ) -> Optional[dict[str, object]]:
+        """Load one record by ID on an open connection."""
+        if RECORD_ID_PATTERN.fullmatch(record_id) is None:
+            return None
+        row = connection.execute(
+            f"SELECT id, record FROM {entity_name} WHERE id = ?",
+            (record_id,),
+        ).fetchone()
+        if row is None:
+            return None
+        return self._parse_record(entity_name, *row)
+
+    def _parse_record(
+        self,
+        entity_name: str,
+        row_id: str,
+        record_text: str,
+    ) -> dict[str, object]:
+        """Parse, validate, and decrypt one stored record."""
+        record = self._validate_stored_record(entity_name, row_id, record_text)
+        decrypted_record = self._decrypt_sensitive_fields(entity_name, record)
+        if entity_name == "properties":
+            return _normalize_property_record(decrypted_record)
+        return decrypted_record
+
+    def _validate_stored_record(
+        self,
+        entity_name: str,
+        row_id: str,
+        record_text: str,
+    ) -> dict[str, object]:
+        """Parse and validate stored text, leaving sensitive fields encrypted.
+
+        Relationships are not checked here: the database enforces them.
+        """
+        label = f"{entity_name} record {row_id}"
         try:
-            with record_path.open("r", encoding="utf-8") as record_file:
-                record = json.load(record_file)
+            record = json.loads(record_text)
         except json.JSONDecodeError as error:
-            raise DataValidationError(
-                f"Malformed JSON in {record_path.name}: {error.msg}"
-            ) from error
+            raise DataValidationError(f"Malformed JSON in {label}: {error.msg}") from error
         if not isinstance(record, dict):
-            raise DataValidationError(
-                f"{record_path.name} must contain a JSON object"
-            )
-        entity_name = record_path.parent.name
+            raise DataValidationError(f"{label} must contain a JSON object")
         if record.get("schema_version") != SCHEMA_VERSION:
-            raise DataValidationError(
-                f"{record_path.name} has unsupported schema_version"
-            )
+            raise DataValidationError(f"{label} has unsupported schema_version")
         record_id = record.get("id")
         if not isinstance(record_id, str) or not record_id:
-            raise DataValidationError(f"{record_path.name} has no valid id")
+            raise DataValidationError(f"{label} has no valid id")
         if entity_name == "customers":
             record = _normalize_customer_record(record)
         elif entity_name == "properties":
@@ -272,60 +377,34 @@ class JsonRepository:
         elif entity_name == "hot_tubs":
             record = _normalize_hot_tub_record(record)
         self._validate_record(entity_name, record)
-        self._validate_relationships(entity_name, record)
-        decrypted_record = self._decrypt_sensitive_fields(entity_name, record)
-        if entity_name == "properties":
-            return _normalize_property_record(decrypted_record)
-        return decrypted_record
+        return record
 
     def _write_record(
         self,
+        connection: sqlite3.Connection,
         entity_name: str,
         record: dict[str, object],
     ) -> None:
-        """Validate and atomically write one JSON record."""
+        """Validate and save one record inside the caller's transaction."""
         record_id = str(record["id"])
         self._validate_record(entity_name, record)
         # Checked on write only: _validate_record also runs on read, where one bad
-        # user file would make list_records("users") fail and lock everyone out.
+        # user record would make list_records("users") fail and break user management.
         if entity_name == "users" and str(record.get("role", "")) not in USER_ROLES:
             raise DataValidationError("Role is invalid")
         stored_record = self._encrypt_sensitive_fields(entity_name, record)
         if entity_name == "hot_tubs":
             stored_record = _normalize_hot_tub_record(stored_record)
-        record_path = self._record_path(entity_name, record_id)
-        lock = self._get_directory_lock(entity_name)
-        with lock:
-            with self._file_lock(record_path.with_suffix(".lock")):
-                temporary_path = record_path.with_name(
-                    f".{record_path.name}.{uuid.uuid4().hex}.tmp"
-                )
-                try:
-                    with temporary_path.open("w", encoding="utf-8") as record_file:
-                        json.dump(
-                            stored_record,
-                            record_file,
-                            indent=2,
-                            ensure_ascii=False,
-                            sort_keys=True,
-                        )
-                        record_file.write("\n")
-                        record_file.flush()
-                        os.fsync(record_file.fileno())
-                    os.replace(temporary_path, record_path)
-                finally:
-                    temporary_path.unlink(missing_ok=True)
+        connection.execute(
+            f"INSERT INTO {entity_name} (id, record) VALUES (?, ?) "
+            "ON CONFLICT (id) DO UPDATE SET record = excluded.record",
+            (record_id, json.dumps(stored_record, ensure_ascii=False, sort_keys=True)),
+        )
 
     def _validate_entity_name(self, entity_name: str) -> None:
         """Validate a supported collection name."""
         if entity_name not in ENTITY_NAMES:
             raise DataValidationError(f"Unsupported entity: {entity_name}")
-
-    def _record_path(self, entity_name: str, record_id: str) -> Path:
-        """Return the safe path for a record ID."""
-        if RECORD_ID_PATTERN.fullmatch(record_id) is None:
-            raise DataValidationError("Invalid record id")
-        return self.data_directory / entity_name / f"{record_id}.json"
 
     def _validate_record(
         self,
@@ -517,17 +596,18 @@ class JsonRepository:
 
     def _validate_relationships(
         self,
+        connection: sqlite3.Connection,
         entity_name: str,
         record: dict[str, object],
     ) -> None:
-        """Verify foreign-key relationships that the JSON files express."""
+        """Verify that the records this one links to exist."""
         if entity_name == "properties":
             customer_id = str(record["customer_id"])
-            if self.get_record("customers", customer_id) is None:
+            if self._load_record(connection, "customers", customer_id) is None:
                 raise DataValidationError("Property references an unknown customer")
         elif entity_name == "hot_tubs":
             property_id = str(record["property_id"])
-            if self.get_record("properties", property_id) is None:
+            if self._load_record(connection, "properties", property_id) is None:
                 raise DataValidationError("Hot tub references an unknown property")
         elif entity_name == "visits":
             for relationship_name in ("customer_id", "property_id", "hot_tub_id"):
@@ -537,17 +617,21 @@ class JsonRepository:
                     "property_id": "properties",
                     "hot_tub_id": "hot_tubs",
                 }[relationship_name]
-                if self.get_record(target_entity, relationship_id) is None:
+                if self._load_record(connection, target_entity, relationship_id) is None:
                     raise DataValidationError(
                         f"Visit references an unknown {relationship_name}"
                     )
 
-    def _validate_delete(self, entity_name: str, record_id: str) -> None:
+    def _validate_delete(
+        self,
+        connection: sqlite3.Connection,
+        entity_name: str,
+        record_id: str,
+    ) -> None:
         """Prevent deleting a record that other records still reference.
 
         Visits keep the property and customer from the day of the visit, which
-        can differ from the hot tub's current ones. A visit left pointing at a
-        deleted record fails to load and breaks every page that lists visits.
+        can differ from the hot tub's current ones.
         """
         relationship_targets = {
             "customers": (("properties", "customer_id"), ("visits", "customer_id")),
@@ -555,11 +639,14 @@ class JsonRepository:
             "hot_tubs": (("visits", "hot_tub_id"),),
         }
         for child_entity, relationship_field in relationship_targets.get(entity_name, ()):
-            for child in self.list_records(child_entity):
-                if str(child.get(relationship_field)) == record_id:
-                    raise DataValidationError(
-                        f"Cannot delete {entity_name[:-1]} while child records exist"
-                    )
+            child = connection.execute(
+                f"SELECT 1 FROM {child_entity} WHERE {relationship_field} = ? LIMIT 1",
+                (record_id,),
+            ).fetchone()
+            if child is not None:
+                raise DataValidationError(
+                    f"Cannot delete {entity_name[:-1]} while child records exist"
+                )
 
     def _encrypt_sensitive_fields(
         self,
@@ -595,43 +682,6 @@ class JsonRepository:
         value = record.get(field_name)
         if not isinstance(value, str) or not value.strip():
             raise DataValidationError(f"{field_name} is required")
-
-    def _get_directory_lock(self, entity_name: str) -> threading.RLock:
-        """Return an in-process lock for an entity directory."""
-        with self._directory_locks_guard:
-            lock = self._directory_locks.get(entity_name)
-            if lock is None:
-                lock = threading.RLock()
-                self._directory_locks[entity_name] = lock
-            return lock
-
-    @contextmanager
-    def _file_lock(self, lock_path: Path) -> Iterator[None]:
-        """Serialize writes to one record on Windows or POSIX."""
-        lock_path.touch(exist_ok=True)
-        with lock_path.open("r+", encoding="ascii") as lock_file:
-            if os.name == "nt":
-                import msvcrt
-
-                lock_file.seek(0)
-                if lock_file.read(1) == "":
-                    lock_file.write("\0")
-                    lock_file.flush()
-                lock_file.seek(0)
-                msvcrt.locking(lock_file.fileno(), msvcrt.LK_LOCK, 1)
-                try:
-                    yield
-                finally:
-                    lock_file.seek(0)
-                    msvcrt.locking(lock_file.fileno(), msvcrt.LK_UNLCK, 1)
-            else:
-                import fcntl
-
-                fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX)
-                try:
-                    yield
-                finally:
-                    fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
 
 
 def _utc_timestamp() -> str:
