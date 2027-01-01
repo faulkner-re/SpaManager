@@ -15,6 +15,12 @@
     <label>Status
       <select name="status">{{ select_options(status_options, visit_status) }}</select>
     </label>
+    <label>Assigned to
+      <select name="assigned_to">
+        <option value="">Unassigned</option>
+        {{ select_options(assignee_options, assigned_to) }}
+      </select>
+    </label>
     <label>Service/SKU
       <select name="service_sku" required>
         <option value="">Select a service</option>

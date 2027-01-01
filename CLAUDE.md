@@ -54,6 +54,10 @@ Templates are rendered with Jinja2 autoescaping through `flask.render_template`.
 
 `Customer -> Property -> Equipment -> Visit`. Equipment is a hot tub, pool, or fountain (`EQUIPMENT_TYPES`). The UI says "Equipment", but the table, CSV file, routes, and link field keep their older names (`hot_tubs`, `/hot-tubs`, `hot_tub_id`). A record without `equipment_type` is a hot tub. Fields that do not fit a type are blanked in `_normalize_hot_tub_record` and hidden with `data-fits-types`. Keep these as separate records (equipment can change ownership when a property sells). Visits keep timestamped history for readings, chemicals, and notes.
 
+Save visits from the UI with `save_visit`, not `update_record`: the first move to Completed also creates the next visit, in the same transaction. `_next_visit_date` counts from the scheduled date and always lands after today. `next_visit_id` on the completed visit prevents a second one. CSV import never schedules.
+
+`assigned_to` on a visit holds a username, which never changes, so a closed visit still shows who did it after that user is deleted. Deleting a user clears it on open visits, in `delete_record`. Any signed-in user may assign visits. Get names from `list_usernames`, which a corrupt user record cannot break. CSV files leave it out.
+
 ### Configuration
 
 - `config.ini` (server/storage/security) can be overridden by env vars `SPA_MANAGER_HOST`, `_PORT`, `_DATA_DIRECTORY`, `_SESSION_MINUTES`.

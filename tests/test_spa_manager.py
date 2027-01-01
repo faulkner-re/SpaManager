@@ -52,6 +52,7 @@ from spa_manager_storage import (
     DATABASE_FILE,
     DataValidationError,
     SqliteRepository,
+    _next_visit_date,
 )
 
 
@@ -1206,6 +1207,8 @@ class HttpApplicationTests(unittest.TestCase):
                 for saved_visit in repository.list_records("visits")
                 if str(saved_visit.get("hot_tub_id")) == str(hot_tub["id"])
                 and str(saved_visit.get("service_sku")) == "BASIC_SERVICE"
+                # Completing a Bi-Weekly visit also schedules the next one.
+                and str(saved_visit.get("status")) == "Completed"
             ]
             self.assertEqual(len(saved_visits), 1)
             self.assertEqual(saved_visits[0]["billable_value"], 120.0)
@@ -2355,6 +2358,259 @@ class EquipmentTypeTests(SignedInTestCase):
         self.assertIn("Width: 84 inches", body)
         self.assertIn('<td data-label="Type">Hot Tub</td>', self._body("/hot-tubs"))
         self.assertIn("2026-01-01", self._body("/visits?hot_tub_id=old"))
+
+
+class RecurringScheduleTestCase(SignedInTestCase):
+    """Provide weekly equipment and a fixed date of 2026-01-07."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        today = mock.patch("spa_manager_views._today_string", return_value="2026-01-07")
+        today.start()
+        self.addCleanup(today.stop)
+        self.customer = self.repository.create_record(
+            "customers", {"first_name": "Alex", "last_name": "Customer"}
+        )
+        self._add_equipment("Weekly")
+
+    def _add_equipment(self, frequency: str) -> None:
+        prop = self.repository.create_record(
+            "properties",
+            {
+                "customer_id": self.customer["id"],
+                "street_address": "1 Main",
+                "city": "Town",
+                "visit_frequency": frequency,
+            },
+        )
+        self.tub_id = str(
+            self.repository.create_record("hot_tubs", {"property_id": prop["id"]})["id"]
+        )
+
+    def _save(self, **fields: str) -> object:
+        response = self._post(
+            "/visits/save",
+            **{
+                "hot_tub_id": self.tub_id,
+                "service_sku": "BASIC_SERVICE",
+                "time": "09:00",
+                **fields,
+            },
+        )
+        self.assertEqual(response.status_code, 303)
+        return response
+
+    def _visits(self) -> list[dict[str, object]]:
+        return sorted(
+            (
+                visit
+                for visit in self.repository.list_records("visits")
+                if visit["hot_tub_id"] == self.tub_id
+            ),
+            key=lambda visit: str(visit["date"]),
+        )
+
+    def _dates(self) -> list[str]:
+        return [str(visit["date"]) for visit in self._visits()]
+
+
+class RecurringScheduleTests(RecurringScheduleTestCase):
+    """Test the visit created when a visit is completed."""
+
+    def test_next_date_follows_the_scheduled_date(self) -> None:
+        for scheduled, frequency, done_by, expected in (
+            ("2026-01-05", "Weekly", "2026-01-05", "2026-01-12"),
+            ("2026-01-05", "Weekly", "2026-01-03", "2026-01-12"),
+            ("2026-01-05", "Weekly", "2026-01-07", "2026-01-12"),
+            ("2026-01-05", "Weekly", "2026-01-12", "2026-01-19"),
+            ("2026-01-05", "Weekly", "2026-02-10", "2026-02-16"),
+            ("2026-01-05", "Bi-Weekly", "2026-01-05", "2026-01-19"),
+            ("2026-01-15", "Monthly", "2026-01-15", "2026-02-15"),
+            ("2026-01-31", "Monthly", "2026-01-31", "2026-02-28"),
+            ("2026-01-31", "Monthly", "2026-02-28", "2026-03-31"),
+            ("2026-12-15", "Monthly", "2026-12-20", "2027-01-15"),
+            ("2026-01-15", "Monthly", "2026-04-20", "2026-05-15"),
+            ("2026-01-15", "One Off", "2026-01-15", ""),
+            ("2026-01-15", "", "2026-01-15", ""),
+        ):
+            with self.subTest(scheduled=scheduled, frequency=frequency, done_by=done_by):
+                self.assertEqual(_next_visit_date(scheduled, frequency, done_by), expected)
+        for frequency in ("Weekly", "Monthly"):
+            with self.assertRaises(DataValidationError):
+                _next_visit_date("9999-12-31", frequency, "9999-12-31")
+
+    def test_completing_creates_one_next_visit(self) -> None:
+        self._save(date="2026-01-05", status="Scheduled")
+        visit_id = str(self._visits()[0]["id"])
+        self.assertEqual(self._dates(), ["2026-01-05"])
+
+        # Done two days late at another time: the schedule must not move.
+        completed = {
+            "id": visit_id,
+            "date": "2026-01-07",
+            "time": "14:30",
+            "status": "Completed",
+            "ph_value": "7.4",
+            "work_notes": "Done",
+        }
+        response = self._save(**completed)
+
+        self.assertIn("notice=saved-next", response.headers["Location"])
+        self.assertEqual(self._dates(), ["2026-01-07", "2026-01-12"])
+        next_visit = self._visits()[1]
+        self.assertEqual(next_visit["status"], "Scheduled")
+        self.assertEqual(next_visit["time"], "09:00")
+        self.assertEqual(next_visit["service_sku"], "BASIC_SERVICE")
+        self.assertFalse(next_visit.get("ph_value") or next_visit.get("work_notes"))
+
+        response = self._save(**completed)
+        self.assertTrue(response.headers["Location"].endswith("notice=saved"))
+        self._save(**{**completed, "status": "In progress"})
+        self._save(**completed)
+        self.assertEqual(self._dates(), ["2026-01-07", "2026-01-12"])
+
+        # Adding a visit still copies the last readings, not the blank next visit.
+        body = self.client.get(f"/visits/new?hot_tub_id={self.tub_id}").get_data(as_text=True)
+        self.assertIn('name="ph_value" value="7.4"', body)
+
+    def test_staff_can_complete_a_new_visit(self) -> None:
+        self._sign_in("staff")
+        self._save(date="2026-01-07", status="Completed")
+        self.assertEqual(self._dates(), ["2026-01-07", "2026-01-14"])
+
+    def test_visits_that_do_not_repeat_create_nothing(self) -> None:
+        for frequency, status in (
+            ("One Off", "Completed"),
+            ("", "Completed"),
+            ("Weekly", "Cancelled"),
+        ):
+            with self.subTest(frequency=frequency, status=status):
+                self._add_equipment(frequency)
+                self._save(date="2026-01-07", status=status)
+                self.assertEqual(self._dates(), ["2026-01-07"])
+
+    def test_extra_visit_does_not_start_a_second_schedule(self) -> None:
+        self._save(date="2026-01-12", status="Scheduled")
+        self._save(date="2026-01-07", status="Completed")
+        self.assertEqual(self._dates(), ["2026-01-07", "2026-01-12"])
+
+    def test_visit_far_ahead_does_not_block_the_schedule(self) -> None:
+        self._save(date="2026-10-01", status="Scheduled")
+        self._save(date="2026-01-07", status="Completed")
+        self.assertEqual(self._dates(), ["2026-01-07", "2026-01-14", "2026-10-01"])
+
+    def test_failed_scheduling_leaves_the_visit_open(self) -> None:
+        self._save(date="2026-01-05", status="Scheduled")
+        visit = self._visits()[0]
+        with mock.patch.object(self.repository, "_schedule_next_visit", side_effect=RuntimeError):
+            with self.assertRaises(RuntimeError):
+                self.repository.save_visit(
+                    str(visit["id"]), {"status": "Completed"}, "2026-01-07"
+                )
+        self.assertEqual(self._visits(), [visit])
+
+
+class VisitAssignmentTests(RecurringScheduleTestCase):
+    """Test assigning visits to users."""
+
+    def _delete_staff(self) -> None:
+        response = self._post(f"/users/{self.staff['id']}/delete", confirm_delete="yes")
+        self.assertEqual(response.status_code, 303)
+        self.assertIsNone(self.repository.find_user("staff"))
+
+    def _by_date(self, date: str) -> dict[str, object]:
+        return next(visit for visit in self._visits() if visit["date"] == date)
+
+    def test_users_can_list_only_their_own_visits(self) -> None:
+        self._save(date="2026-01-08", status="Scheduled", assigned_to="staff")
+        self._save(date="2026-01-09", status="Scheduled", assigned_to="boss")
+        self._save(date="2026-01-10", status="Scheduled")
+        for username, own_date in (("staff", "2026-01-08"), ("boss", "2026-01-09")):
+            with self.subTest(username=username):
+                self._sign_in(username)
+                body = self.client.get("/visits?assigned=me").get_data(as_text=True)
+                for date in ("2026-01-08", "2026-01-09", "2026-01-10"):
+                    self.assertEqual(f'"Date">{date}<' in body, date == own_date)
+        body = self.client.get(
+            f"/visits?hot_tub_id={self.tub_id}&assigned=me"
+        ).get_data(as_text=True)
+        self.assertIn(f'href="/visits?hot_tub_id={self.tub_id}"', body)
+        body = self.client.get("/visits").get_data(as_text=True)
+        self.assertEqual(body.count('<td data-label="Date">'), 3)
+        self.assertIn('<td data-label="Assigned To">Unassigned</td>', body)
+        detail = self.client.get(f"/visits/{self._by_date('2026-01-08')['id']}")
+        self.assertIn("<dd>staff</dd>", detail.get_data(as_text=True))
+
+    def test_next_visit_keeps_the_same_user(self) -> None:
+        self._save(date="2026-01-07", status="Completed", assigned_to="staff")
+        self.assertEqual(self._by_date("2026-01-14")["assigned_to"], "staff")
+
+    def test_unknown_user_is_refused(self) -> None:
+        response = self._post(
+            "/visits/save",
+            hot_tub_id=self.tub_id,
+            service_sku="BASIC_SERVICE",
+            assigned_to="nobody",
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(self._visits(), [])
+
+    def test_deleting_a_user_unassigns_only_their_open_visits(self) -> None:
+        for date, status, username in (
+            ("2026-01-02", "Cancelled", "staff"),
+            ("2026-01-07", "Completed", "staff"),
+            ("2026-01-08", "In progress", "staff"),
+            ("2026-01-09", "Scheduled", "boss"),
+        ):
+            self._save(date=date, status=status, assigned_to=username)
+        before = self._by_date("2026-01-08")
+
+        self._delete_staff()
+
+        self.assertEqual(
+            {str(visit["date"]): visit["assigned_to"] for visit in self._visits()},
+            {
+                "2026-01-02": "staff",
+                "2026-01-07": "staff",
+                "2026-01-08": "",
+                "2026-01-09": "boss",
+                # Scheduled by completing the visit on the 7th.
+                "2026-01-14": "",
+            },
+        )
+        after = self._by_date("2026-01-08")
+        self.assertEqual(
+            {**after, "assigned_to": "staff", "updated_at": before["updated_at"]}, before
+        )
+
+    def test_finished_visit_keeps_a_deleted_user_until_reopened(self) -> None:
+        self._save(date="2026-01-07", status="Cancelled", assigned_to="staff")
+        visit_id = str(self._visits()[0]["id"])
+        self._delete_staff()
+        body = self.client.get(f"/visits/{visit_id}/edit").get_data(as_text=True)
+        self.assertIn('<option value="staff" selected>staff (deleted user)</option>', body)
+
+        fields = {"id": visit_id, "date": "2026-01-07", "assigned_to": "staff"}
+        self._save(**fields, status="Completed")
+        self.assertEqual(self._by_date("2026-01-07")["assigned_to"], "staff")
+        self.assertEqual(self._by_date("2026-01-14")["assigned_to"], "")
+
+        self._save(**fields, status="Scheduled")
+        self.assertEqual(self._by_date("2026-01-07")["assigned_to"], "")
+
+    def test_csv_leaves_out_usernames_and_keeps_assignments(self) -> None:
+        self._save(date="2026-01-08", status="Scheduled", assigned_to="staff")
+        csv_directory = Path(self.temporary_directory.name) / "csv"
+        export_records(self.repository, csv_directory)
+        path = csv_directory / "visits.csv"
+        text = path.read_text(encoding="utf-8-sig")
+        self.assertNotIn("staff", text)
+        path.write_text(text.replace("09:00", "10:00"), encoding="utf-8")
+
+        import_records(self.repository, csv_directory)
+
+        visit = self._visits()[0]
+        self.assertEqual((visit["time"], visit["assigned_to"]), ("10:00", "staff"))
 
 
 class HardeningTests(SignedInTestCase):
