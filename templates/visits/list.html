@@ -7,6 +7,10 @@
     <h1 id="page-title">Visits</h1>
     <a class="button" href="{{ new_link }}">Add visit</a>
   </header>
+  <nav aria-label="Filter visits">
+    <a class="button{% if only_mine %} secondary{% endif %}" href="{{ all_link }}"{% if not only_mine %} aria-current="true"{% endif %}>All visits</a>
+    <a class="button{% if not only_mine %} secondary{% endif %}" href="{{ mine_link }}"{% if only_mine %} aria-current="true"{% endif %}>My visits</a>
+  </nav>
   <div class="table-wrap">
     <table>
       <caption class="sr-only">Visits</caption>
@@ -15,6 +19,7 @@
           <th scope="col">Date</th>
           <th scope="col">Time</th>
           <th scope="col">Status</th>
+          <th scope="col">Assigned To</th>
           <th scope="col">Actions</th>
         </tr>
       </thead>
@@ -24,13 +29,14 @@
           <td data-label="Date">{{ row.date }}</td>
           <td data-label="Time">{{ row.time }}</td>
           <td data-label="Status">{{ row.status }}</td>
+          <td data-label="Assigned To">{{ row.assigned_to }}</td>
           <td data-label="Actions">
             <a class="button secondary" href="/visits/{{ row.id }}" aria-label="View visit on {{ row.date }} at {{ row.time }}">View</a>
             <a class="button secondary" href="/visits/{{ row.id }}/edit" aria-label="Edit visit on {{ row.date }} at {{ row.time }}">Edit</a>
           </td>
         </tr>
         {% else %}
-        {{ empty_row(4, "No visits yet.") }}
+        {{ empty_row(5, "No visits assigned to you." if only_mine else "No visits yet.") }}
         {% endfor %}
       </tbody>
     </table>

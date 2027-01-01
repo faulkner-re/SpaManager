@@ -1032,11 +1032,15 @@ class SpaManagerViews:
         self._redirect(_with_notice(f"/hot-tubs?property_id={fields['property_id']}", "saved"))
 
     def _serve_visit_list(self, query: dict[str, list[str]]) -> None:
-        """Serve visit history, optionally filtered by hot tub."""
+        """Serve visit history, optionally filtered by equipment or to one's own."""
         hot_tub_id = _query_first(query, "hot_tub_id")
+        only_mine = _query_first(query, "assigned") == "me"
         visits = self.application.repository.list_records("visits")
         if hot_tub_id:
             visits = [visit for visit in visits if str(visit.get("hot_tub_id")) == hot_tub_id]
+        if only_mine:
+            username = self._authenticated_username()
+            visits = [visit for visit in visits if visit.get("assigned_to") == username]
         visits.sort(
             key=lambda visit: (str(visit.get("date", "")), str(visit.get("time", ""))),
             reverse=True,
@@ -1047,16 +1051,23 @@ class SpaManagerViews:
                 "date": str(visit.get("date", "")),
                 "time": str(visit.get("time", "")),
                 "status": str(visit.get("status", "")),
+                "assigned_to": str(visit.get("assigned_to") or "") or "Unassigned",
             }
             for visit in visits
         ]
+        equipment_query = {"hot_tub_id": hot_tub_id} if hot_tub_id else {}
         new_link = "/visits/new"
-        if hot_tub_id:
-            new_link += f"?{urlencode({'hot_tub_id': hot_tub_id})}"
+        all_link = "/visits"
+        if equipment_query:
+            new_link += f"?{urlencode(equipment_query)}"
+            all_link += f"?{urlencode(equipment_query)}"
         self._send_template(
             HTTPStatus.OK,
             "visits/list.html",
             rows=rows,
+            only_mine=only_mine,
+            all_link=all_link,
+            mine_link=f"/visits?{urlencode({**equipment_query, 'assigned': 'me'})}",
             new_link=new_link,
         )
 
@@ -1079,6 +1090,7 @@ class SpaManagerViews:
             ("Date", str(record.get("date", ""))),
             ("Time", str(record.get("time", ""))),
             ("Status", str(record.get("status", ""))),
+            ("Assigned To", str(record.get("assigned_to") or "") or "Unassigned"),
             ("Service/SKU", service_label),
             ("Billable Value", billable_label),
             ("pH Value", str(record.get("ph_value", ""))),
@@ -1126,6 +1138,7 @@ class SpaManagerViews:
                     "date": _today_string(),
                     "time": _now_time_string(),
                     "status": "Scheduled",
+                    "assigned_to": previous_visit.get("assigned_to", ""),
                     "service_sku": previous_visit.get("service_sku", ""),
                     "ph_value": previous_visit.get("ph_value", ""),
                     "free_chlorine": previous_visit.get("free_chlorine", ""),
@@ -1135,6 +1148,14 @@ class SpaManagerViews:
                     "calcium_hardness": previous_visit.get("calcium_hardness", ""),
                     "work_notes": "",
                 }
+        assigned_to = str(record.get("assigned_to") or "")
+        assignee_options = [
+            (username, username)
+            for username in self.application.repository.list_usernames()
+        ]
+        if record_id and assigned_to and (assigned_to, assigned_to) not in assignee_options:
+            # A finished visit keeps a deleted user's name unless someone changes it.
+            assignee_options.append((assigned_to, f"{assigned_to} (deleted user)"))
         self._send_template(
             HTTPStatus.OK,
             "visits/form.html",
@@ -1150,6 +1171,8 @@ class SpaManagerViews:
             time=str(record.get("time", _now_time_string())),
             visit_status=str(record.get("status", "Scheduled")),
             status_options=_option_pairs(VISIT_STATUSES),
+            assigned_to=assigned_to,
+            assignee_options=assignee_options,
             selected_service_sku=str(record.get("service_sku", "")).strip(),
             service_options=[
                 (sku, f"{sku.replace('_', ' ').title()} - ${float(price):,.2f}")
@@ -1237,6 +1260,8 @@ class SpaManagerViews:
             "work_notes": _first(form, "work_notes").strip(),
             "timestamp": _utc_timestamp(),
         }
+        if "assigned_to" in form:
+            fields["assigned_to"] = _first(form, "assigned_to").strip()
         record_id = _first(form, "id").strip()
         try:
             next_visit_created = self.application.repository.save_visit(

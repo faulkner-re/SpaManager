@@ -56,6 +56,8 @@ Templates are rendered with Jinja2 autoescaping through `flask.render_template`.
 
 Save visits from the UI with `save_visit`, not `update_record`: the first move to Completed also creates the next visit, in the same transaction. `_next_visit_date` counts from the scheduled date and always lands after today. `next_visit_id` on the completed visit prevents a second one. CSV import never schedules.
 
+`assigned_to` on a visit holds a username, which never changes, so a closed visit still shows who did it after that user is deleted. Deleting a user clears it on open visits, in `delete_record`. Any signed-in user may assign visits. Get names from `list_usernames`, which a corrupt user record cannot break. CSV files leave it out.
+
 ### Configuration
 
 - `config.ini` (server/storage/security) can be overridden by env vars `SPA_MANAGER_HOST`, `_PORT`, `_DATA_DIRECTORY`, `_SESSION_MINUTES`.

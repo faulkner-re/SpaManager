@@ -14,6 +14,8 @@ Equipment is a hot tub, pool or fountain.
 
 Completing a visit schedules the next one from the property's visit frequency, counted from the scheduled date. One Off, or no frequency, schedules nothing. Cancelling a visit ends the schedule until you add a visit again.
 
+Visits can be assigned to a user, and the next scheduled visit keeps the same one. **My visits** on the visit list shows only your own. Deleting a user unassigns their open visits; completed and cancelled ones keep the name.
+
 ## Images
 
 ![Dashboard](docs/spa_man_dashboard.png)
@@ -154,7 +156,7 @@ An archive from before the move to SQLite holds JSON files. After restoring one,
 
 ### CSV export and import
 
-For working with customers, properties, equipment and visits in a spreadsheet. Equipment of every type is in `hot_tubs.csv`. **CSV files are not a full backup:** they leave out user accounts.
+For working with customers, properties, equipment and visits in a spreadsheet. Equipment of every type is in `hot_tubs.csv`. **CSV files are not a full backup:** they leave out user accounts and who visits are assigned to.
 
 ```bash
 cd /opt/spa_manager

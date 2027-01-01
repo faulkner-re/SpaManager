@@ -119,8 +119,8 @@ Visits
 ------
 
 GET  /visits
-     Render the visit list. Optional query parameter:
-     hot_tub_id=<hot_tub_id>.
+     Render the visit list. Optional query parameters:
+     hot_tub_id=<hot_tub_id>, assigned=me.
 
 GET  /visits/new
      Render the new-visit form. Optional query parameter:

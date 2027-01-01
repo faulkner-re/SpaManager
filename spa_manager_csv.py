@@ -59,8 +59,9 @@ COLUMNS = {
         "calcium_hardness", "work_notes", "next_visit_id", "timestamp", "created_at", "updated_at",
     ),
 }
-# Derived or constant, so not worth a column.
-OMITTED_FIELDS = frozenset({"name", "schema_version"})
+# Derived or constant, except assigned_to: it is a username, and those stay out
+# of CSV files. Importing over an existing visit keeps its assignment.
+OMITTED_FIELDS = frozenset({"name", "schema_version", "assigned_to"})
 CHECKBOX_COLUMNS = frozenset({"pets", "water_access", "power_access"})
 CHECKBOX_VALUES = {"yes": True, "true": True, "no": False, "false": False, "": False}
 TIMESTAMP_COLUMNS = frozenset({"created_at", "updated_at", "timestamp"})

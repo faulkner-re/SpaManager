@@ -72,6 +72,8 @@ WEEKLY_INTERVAL_DAYS = {"Weekly": 7, "Bi-Weekly": 14}
 MONTHLY_FREQUENCY = "Monthly"
 VISIT_SCHEDULED = "Scheduled"
 VISIT_COMPLETED = "Completed"
+# Closed visits keep the name of a deleted user. Any other status is open.
+CLOSED_VISIT_STATUSES = (VISIT_COMPLETED, "Cancelled")
 US_STATES = frozenset(
     {
         "AL", "AK", "AZ", "AR", "CA", "CO", "CT", "DE", "FL", "GA",
@@ -293,6 +295,9 @@ class SqliteRepository:
     ) -> bool:
         """Create or update a visit, and schedule the next one when completed.
 
+        The assigned user must exist. A closed visit may keep a deleted user's
+        name, but loses it when reopened.
+
         Args:
             record_id: The visit to update, or an empty string to create one.
             fields: The visit's fields. An update keeps its first timestamp.
@@ -312,9 +317,11 @@ class SqliteRepository:
                 if not existing:
                     raise KeyError("Visit not found")
                 timestamp = existing.get("timestamp") or fields.get("timestamp")
-                visit = self._update(
-                    connection, "visits", existing, {**fields, "timestamp": timestamp}
-                )
+                fields = {**fields, "timestamp": timestamp}
+            assigned_to = self._visit_assignee(connection, existing, fields)
+            fields = {**fields, "assigned_to": assigned_to}
+            if existing:
+                visit = self._update(connection, "visits", existing, fields)
             else:
                 visit = self._create(connection, "visits", fields)
             just_completed = (
@@ -334,6 +341,29 @@ class SqliteRepository:
                 str(existing.get("time") or visit.get("time") or ""),
                 today,
             )
+
+    def _visit_assignee(
+        self,
+        connection: sqlite3.Connection,
+        existing: dict[str, object],
+        fields: dict[str, object],
+    ) -> str:
+        """Return the username to save on a visit, or an empty string."""
+        current = str(existing.get("assigned_to") or "")
+        username = str(fields.get("assigned_to", current) or "")
+        if not username or self._username_exists(connection, username):
+            return username
+        if username != current:
+            raise DataValidationError("Assigned user not found")
+        status = fields.get("status", existing.get("status"))
+        return username if status in CLOSED_VISIT_STATUSES else ""
+
+    def _username_exists(self, connection: sqlite3.Connection, username: str) -> bool:
+        """Return whether a user has exactly this username."""
+        row = connection.execute(
+            "SELECT 1 FROM users WHERE username = ? LIMIT 1", (username,)
+        ).fetchone()
+        return row is not None
 
     def _schedule_next_visit(
         self,
@@ -371,7 +401,11 @@ class SqliteRepository:
                     "hot_tub_id", "property_id", "customer_id", "service_sku", "billable_value"
                 )
             }
+            assigned_to = str(visit.get("assigned_to") or "")
+            if not self._username_exists(connection, assigned_to):
+                assigned_to = ""
             next_visit.update(
+                assigned_to=assigned_to,
                 date=next_date,
                 time=scheduled_time,
                 status=VISIT_SCHEDULED,
@@ -388,6 +422,15 @@ class SqliteRepository:
             if self._load_record(connection, entity_name, record_id) is None:
                 raise KeyError(f"{entity_name} record not found: {record_id}")
             self._validate_delete(connection, entity_name, record_id)
+            if entity_name == "users":
+                connection.execute(
+                    "UPDATE visits SET record = "
+                    "json_set(record, '$.assigned_to', '', '$.updated_at', ?) "
+                    "WHERE json_extract(record, '$.assigned_to') = "
+                    "(SELECT username FROM users WHERE id = ?) "
+                    "AND coalesce(json_extract(record, '$.status'), '') NOT IN (?, ?)",
+                    (_utc_timestamp(), record_id, *CLOSED_VISIT_STATUSES),
+                )
             connection.execute(f"DELETE FROM {entity_name} WHERE id = ?", (record_id,))
 
     def backups_enabled(self) -> bool:
@@ -413,6 +456,12 @@ class SqliteRepository:
         """Return whether at least one user record exists."""
         with closing(self._connect()) as connection:
             return connection.execute("SELECT 1 FROM users LIMIT 1").fetchone() is not None
+
+    def list_usernames(self) -> list[str]:
+        """Return every username, without loading the user records."""
+        with closing(self._connect()) as connection:
+            rows = connection.execute("SELECT username FROM users").fetchall()
+        return sorted((username for (username,) in rows), key=str.casefold)
 
     def find_user(self, username: str) -> Optional[dict[str, object]]:
         """Find a user by exact username."""
@@ -656,6 +705,9 @@ class SqliteRepository:
             self._require_text(record, "property_id")
             self._require_text(record, "customer_id")
             self._require_text(record, "date")
+            assigned_to = record.get("assigned_to")
+            if assigned_to is not None and not isinstance(assigned_to, str):
+                raise DataValidationError("Assigned user must be text")
             service_sku = record.get("service_sku")
             if service_sku not in ("", None):
                 if not isinstance(service_sku, str):
