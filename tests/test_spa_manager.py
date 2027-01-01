@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import csv
 import json
 import os
 import sqlite3
@@ -25,6 +26,7 @@ from config import (
     load_service_prices,
 )
 from spa_manager_backup import DATABASE_FILE as BACKUP_DATABASE_FILE, create_backup
+from spa_manager_csv import _load_env_file, export_records, import_records
 from spa_manager_migrate import migrate_json_records
 from spa_manager_views import (
     SpaManagerApplication,
@@ -2050,6 +2052,197 @@ class MigrationAndBackupTests(unittest.TestCase):
 
     def test_backup_script_uses_the_application_database_name(self) -> None:
         self.assertEqual(BACKUP_DATABASE_FILE, DATABASE_FILE)
+
+
+class CsvTests(unittest.TestCase):
+    """Test CSV export and import."""
+
+    def setUp(self) -> None:
+        temporary_directory = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary_directory.cleanup)
+        self.root = Path(temporary_directory.name)
+        self.csv_directory = self.root / "csv"
+        self.secret_manager = SecretManager(Fernet(Fernet.generate_key()))
+        self.repository = SqliteRepository(self.root / "data", self.secret_manager)
+        self.customer = self.repository.create_record(
+            "customers",
+            {
+                "first_name": "Zo\u00eb",
+                "last_name": "O'Neil, \"Jr\"",
+                "phone": "+1 555 010 1000",
+                "notes": "Line one\r\nLine two, \u6c34\n=1+1",
+            },
+        )
+        prop = self.repository.create_record(
+            "properties",
+            {
+                "customer_id": self.customer["id"],
+                "street_address": "1 Main",
+                "city": "Town",
+                "state": "WA",
+                "zip_code": "01234",
+                "access_code": "Gate-123",
+                "pets": True,
+                "pets_note": "'=quoted",
+            },
+        )
+        tub = self.repository.create_record(
+            "hot_tubs",
+            {
+                "property_id": prop["id"],
+                "secondary_sanitizers": ["OZone", "UV-C Light"],
+            },
+        )
+        self.repository.create_record(
+            "visits",
+            {
+                "customer_id": self.customer["id"],
+                "property_id": prop["id"],
+                "hot_tub_id": tub["id"],
+                "date": "2026-01-01",
+                "status": "Scheduled",
+                "service_sku": "BASIC",
+                "billable_value": 99.5,
+                "water_temperature": "-5",
+                "work_notes": "=HYPERLINK(1)",
+            },
+        )
+        self.repository.create_record(
+            "users",
+            {"username": "boss", "password_hash": "hash-value", "role": MANAGER},
+        )
+
+    def _write_csv(self, entity_name: str, *rows: list[str]) -> None:
+        self.csv_directory.mkdir(exist_ok=True)
+        path = self.csv_directory / f"{entity_name}.csv"
+        with path.open("w", encoding="utf-8", newline="") as csv_file:
+            csv.writer(csv_file).writerows(rows)
+
+    def _meaningful(self, repository: SqliteRepository) -> dict[str, object]:
+        """Return every record without blank fields, which CSV cannot tell from missing."""
+        return {
+            entity_name: [
+                {name: value for name, value in record.items() if value not in ("", None)}
+                for record in repository.list_records(entity_name)
+            ]
+            for entity_name in ("customers", "properties", "hot_tubs", "visits")
+        }
+
+    def test_export_and_import_into_an_empty_database_match(self) -> None:
+        export_records(self.repository, self.csv_directory)
+        restored = SqliteRepository(self.root / "restored", self.secret_manager)
+
+        counts = import_records(restored, self.csv_directory)
+
+        self.assertEqual(self._meaningful(restored), self._meaningful(self.repository))
+        self.assertEqual(
+            counts,
+            dict.fromkeys(
+                ("customers", "properties", "hot_tubs", "visits"),
+                {"added": 1, "updated": 0, "unchanged": 0},
+            ),
+        )
+        self.assertFalse(restored.has_users())
+
+    def test_export_hides_secrets_and_formulas(self) -> None:
+        export_records(self.repository, self.csv_directory)
+
+        text = "".join(
+            path.read_text(encoding="utf-8-sig") for path in self.csv_directory.iterdir()
+        )
+        for secret in ("Gate-123", "boss", "hash-value"):
+            self.assertNotIn(secret, text)
+        self.assertIn(",'=HYPERLINK(1),", text)
+        self.assertIn(",'+1 555 010 1000,", text)
+        with self.assertRaisesRegex(DataValidationError, "already exists"):
+            export_records(self.repository, self.csv_directory)
+
+    def test_import_updates_adds_and_keeps_missing_columns(self) -> None:
+        export_records(self.repository, self.csv_directory)
+        before = self._meaningful(self.repository)
+        counts = import_records(self.repository, self.csv_directory)
+        self.assertTrue(all(count["unchanged"] == 1 for count in counts.values()))
+        self.assertEqual(self._meaningful(self.repository), before)
+        for path in self.csv_directory.iterdir():
+            path.unlink()
+        customer_id = str(self.customer["id"])
+        self._write_csv(
+            "customers",
+            ["id", "first_name", "last_name"],
+            [customer_id, "Sam", "Customer"],
+            ["new-1", "New", "Person"],
+            ["", "Generated", "Id"],
+        )
+        self._write_csv(
+            "properties",
+            ["id", "customer_id", "street_address", "city"],
+            ["", "new-1", "2 Main", "Town"],
+        )
+
+        counts = import_records(self.repository, self.csv_directory)
+
+        self.assertEqual(counts["customers"], {"added": 2, "updated": 1, "unchanged": 0})
+        self.assertEqual(counts["properties"]["added"], 1)
+        updated = self.repository.get_record("customers", customer_id)
+        self.assertEqual(updated["first_name"], "Sam")
+        self.assertEqual(updated["phone"], "+1 555 010 1000")
+        self.assertEqual(updated["created_at"], self.customer["created_at"])
+        self.assertEqual(len(self.repository.list_records("customers")), 3)
+
+    def test_one_bad_row_saves_nothing_and_is_named(self) -> None:
+        good_customer = ["good", "Good", "Customer"]
+        header = ["id", "street_address", "city"]
+        cases = {
+            "customers.csv row 3: last_name": (
+                "customers", ["id", "first_name", "last_name"], good_customer, ["x", "No", ""]
+            ),
+            "customers.csv row 3: id is used": (
+                "customers", ["id", "first_name", "last_name"], good_customer, good_customer
+            ),
+            "customers.csv row 3: has 2 cells": (
+                "customers", ["id", "first_name", "last_name"], good_customer, ["x", "y"]
+            ),
+            "customers.csv row 1: unknown column: nickname": (
+                "customers", ["id", "nickname"], ["x", "y"]
+            ),
+            "properties.csv row 2: customer_id is required": (
+                "properties", header, ["x", "1 Main", "Town"]
+            ),
+            "properties.csv row 2: Property references an unknown customer": (
+                "properties", [*header, "customer_id"], ["x", "1 Main", "Town", "missing"]
+            ),
+            "properties.csv row 2: access_code must be": (
+                "properties",
+                [*header, "customer_id", "access_code"],
+                ["x", "1 Main", "Town", str(self.customer["id"]), "1234"],
+            ),
+            "properties.csv row 2: pets must be": (
+                "properties", [*header, "pets"], ["x", "1 Main", "Town", "maybe"]
+            ),
+            "visits.csv row 2: status": ("visits", ["id", "status"], ["x", "Bogus"]),
+        }
+        before = self._meaningful(self.repository)
+        for message, (entity_name, *rows) in cases.items():
+            with self.subTest(message=message):
+                self._write_csv("customers", ["id", "first_name", "last_name"], good_customer)
+                self._write_csv(entity_name, *rows)
+                with self.assertRaisesRegex(DataValidationError, message):
+                    import_records(self.repository, self.csv_directory)
+                self.assertEqual(self._meaningful(self.repository), before)
+                (self.csv_directory / f"{entity_name}.csv").unlink()
+
+    def test_env_file_supplies_the_key_without_overriding(self) -> None:
+        env_path = self.root / ".env"
+        env_path.write_text(
+            "# comment\nSPA_MANAGER_DATA_KEY=abc=\nSPA_MANAGER_PORT=1\nPATH=bad\n",
+            encoding="utf-8",
+        )
+        with mock.patch.dict(os.environ, {"SPA_MANAGER_PORT": "2", "PATH": "ok"}, clear=True):
+            _load_env_file(env_path)
+            self.assertEqual(
+                dict(os.environ),
+                {"SPA_MANAGER_DATA_KEY": "abc=", "SPA_MANAGER_PORT": "2", "PATH": "ok"},
+            )
 
 
 class HardeningTests(SignedInTestCase):

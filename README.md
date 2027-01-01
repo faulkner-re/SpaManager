@@ -148,6 +148,41 @@ sudo systemctl start spa_manager
 
 An archive from before the move to SQLite holds JSON files. After restoring one, also run the command in [Moving from JSON files to SQLite](#moving-from-json-files-to-sqlite).
 
+### CSV export and import
+
+For working with customers, properties, hot tubs and visits in a spreadsheet. **CSV files are not a full backup:** they leave out user accounts.
+
+```bash
+cd /opt/spa_manager
+sudo .venv/bin/python spa_manager_csv.py export ~/spa_csv    # needs a folder with no earlier export
+sudo chown -R "$USER" ~/spa_csv
+```
+
+The files hold customer names, addresses and phone numbers. Delete them when you are done.
+
+To import, put any of `customers.csv`, `properties.csv`, `hot_tubs.csv` and `visits.csv` in a folder:
+
+```bash
+sudo systemctl start spa_manager-backup
+sudo .venv/bin/python spa_manager_csv.py import ~/spa_csv
+```
+
+- A row with a known `id` updates that record. Any other row adds one. Nothing is ever deleted.
+- Leave `id` blank for a new record and one is generated. Importing that file again adds the record again. To link new records to each other, choose your own IDs: up to 64 letters, digits, `-` or `_`.
+- A blank cell clears the saved value. A column you remove from the file leaves saved values alone.
+- If any row is invalid, nothing is saved, and the error names the file and row.
+- Gate and lockbox codes stay encrypted, and import only with the same encryption key. Enter new codes in the app.
+- Save as **CSV UTF-8**. Spreadsheets may reformat dates and drop leading zeros from ZIP codes. Dates must stay `YYYY-MM-DD`.
+- An apostrophe before `=`, `+`, `-` or `@` stops spreadsheets from treating text as a formula. Import removes it.
+
+### Uninstall
+
+```bash
+sudo bash /opt/spa_manager/basic_uninstall.sh
+```
+
+It asks first, then removes the service, `/opt/spa_manager` and the `spa_manager` user. Existing backups stay in `/var/backups/spa_manager`, along with a final archive of the data, `.env` and the encryption key. Add `--purge` to delete all of that too; this cannot be undone. Remove the public site from Caddy yourself.
+
 ## License
 
 SpaManager is source-available under the [MIT License with the Commons Clause](LICENSE). You may use it to run your own business, change it, and share it for free. You may not sell it, or charge others for hosting or supporting it.
