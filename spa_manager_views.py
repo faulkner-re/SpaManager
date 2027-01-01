@@ -28,6 +28,9 @@ from spa_manager_security import (
     verify_password,
 )
 from spa_manager_storage import (
+    COVERED_EQUIPMENT_TYPES,
+    DEFAULT_EQUIPMENT_TYPE,
+    EQUIPMENT_TYPES,
     DataValidationError,
     SqliteRepository,
 )
@@ -633,7 +636,7 @@ class SpaManagerViews:
         customer = self.application.repository.get_record("customers", customer_id)
         customer_name = _customer_display_name(customer) if customer else "Not set"
         hot_tubs = [
-            {"id": str(tub["id"]), "label": _hot_tub_display_name(tub)}
+            {"id": str(tub["id"]), "label": _equipment_label(tub)}
             for tub in self.application.repository.list_records("hot_tubs")
             if str(tub.get("property_id")) == record_id
         ]
@@ -802,6 +805,7 @@ class SpaManagerViews:
             {
                 "id": str(tub["id"]),
                 "name": _hot_tub_display_name(tub),
+                "equipment_type": _equipment_type(tub),
                 "model": str(tub.get("model", "")),
                 "visit_frequency": properties.get(str(tub.get("property_id")), ""),
             }
@@ -821,7 +825,7 @@ class SpaManagerViews:
         """Serve a read-only hot-tub detail page."""
         record = self.application.repository.get_record("hot_tubs", record_id)
         if record is None:
-            self._send_error_page("Hot tub not found.", HTTPStatus.NOT_FOUND)
+            self._send_error_page("Equipment not found.", HTTPStatus.NOT_FOUND)
             return
         property_id = str(record.get("property_id", ""))
         prop = self.application.repository.get_record("properties", property_id)
@@ -836,10 +840,12 @@ class SpaManagerViews:
         secondary_sanitizers = record.get("secondary_sanitizers", [])
         if not isinstance(secondary_sanitizers, list):
             secondary_sanitizers = []
-        fields = (
+        equipment_type = _equipment_type(record)
+        fields = [
             ("Property", property_name),
             ("Customer", customer_name),
-            ("Tub Nickname", str(record.get("tub_nickname", ""))),
+            ("Type", equipment_type),
+            ("Nickname", str(record.get("tub_nickname", ""))),
             ("Make", str(record.get("make", ""))),
             ("Model", str(record.get("model", ""))),
             ("Serial Number", str(record.get("serial_number", ""))),
@@ -847,24 +853,32 @@ class SpaManagerViews:
             ("Gallons", str(record.get("gallons", ""))),
             ("Primary Sanitizer", str(record.get("primary_sanitizer_type", record.get("sanitizer_type", "")))),
             ("Secondary Sanitizers", ", ".join(str(value) for value in secondary_sanitizers)),
-            (
-                "Cover Measurements",
-                "Width: "
-                f"{record.get('cover_width_inches', '')} inches; "
-                "Height: "
-                f"{record.get('cover_height_inches', '')} inches; "
-                "Depth: "
-                f"{record.get('cover_depth_inches', '')} inches",
-            ),
-            ("Warranty Details", str(record.get("warranty_details", ""))),
-            ("Notes", str(record.get("notes", ""))),
+        ]
+        if equipment_type in COVERED_EQUIPMENT_TYPES:
+            fields.append(
+                (
+                    "Cover Measurements",
+                    "Width: "
+                    f"{record.get('cover_width_inches', '')} inches; "
+                    "Height: "
+                    f"{record.get('cover_height_inches', '')} inches; "
+                    "Depth: "
+                    f"{record.get('cover_depth_inches', '')} inches",
+                )
+            )
+        fields.extend(
+            [
+                ("Warranty Details", str(record.get("warranty_details", ""))),
+                ("Notes", str(record.get("notes", ""))),
+            ]
         )
         self._send_template(
             HTTPStatus.OK,
             "hot_tubs/detail.html",
             record_id=record_id,
             property_id=property_id,
-            fields=fields,
+            equipment_type=equipment_type,
+            fields=tuple(fields),
         )
 
     def _serve_hot_tub_form(
@@ -875,12 +889,12 @@ class SpaManagerViews:
         """Serve create or edit hot-tub form."""
         record = self.application.repository.get_record("hot_tubs", record_id) if record_id else {}
         if record_id and record is None:
-            self._send_error_page("Hot tub not found.", HTTPStatus.NOT_FOUND)
+            self._send_error_page("Equipment not found.", HTTPStatus.NOT_FOUND)
             return
         record = record or {}
         properties = self.application.repository.list_records("properties")
         if not properties:
-            self._send_error_page("Add a property before adding a hot tub.")
+            self._send_error_page("Add a property before adding equipment.")
             return
         default_property = str(record.get("property_id") or _query_first(query, "property_id") or "")
         if not default_property and properties:
@@ -902,7 +916,7 @@ class SpaManagerViews:
         self._send_template(
             HTTPStatus.OK,
             "hot_tubs/form.html",
-            heading="Edit hot tub" if record_id else "Add hot tub",
+            heading="Edit equipment" if record_id else "Add equipment",
             csrf_token=self._csrf_token(),
             record_id=str(record.get("id", "")),
             customer_context=_customer_context(selected_customer),
@@ -933,6 +947,9 @@ class SpaManagerViews:
                 "warranty_details": str(record.get("warranty_details", "")),
                 "notes": str(record.get("notes", "")),
             },
+            equipment_type=_equipment_type(record),
+            equipment_type_options=_option_pairs(EQUIPMENT_TYPES),
+            covered_equipment_types=COVERED_EQUIPMENT_TYPES,
             primary_sanitizer=str(record.get("primary_sanitizer_type", "") or ""),
             primary_sanitizer_options=_option_pairs(PRIMARY_SANITIZER_TYPES),
             secondary_sanitizers=[
@@ -942,7 +959,11 @@ class SpaManagerViews:
         )
 
     def _save_hot_tub(self, form: dict[str, list[str]]) -> None:
-        """Create or update a hot-tub record."""
+        """Create or update an equipment record."""
+        equipment_type = _first(form, "equipment_type").strip() or DEFAULT_EQUIPMENT_TYPE
+        if equipment_type not in EQUIPMENT_TYPES:
+            self._send_error_page("Select a valid equipment type.")
+            return
         primary_sanitizer = _first(form, "primary_sanitizer_type").strip()
         if primary_sanitizer and primary_sanitizer not in PRIMARY_SANITIZER_TYPES:
             self._send_error_page("Select a valid primary sanitizer type.")
@@ -975,6 +996,7 @@ class SpaManagerViews:
             return
         fields = {
             "property_id": _first(form, "property_id").strip(),
+            "equipment_type": equipment_type,
             "tub_nickname": _first(form, "tub_nickname").strip(),
             "make": _first(form, "make").strip(),
             "model": _first(form, "model").strip(),
@@ -1037,11 +1059,7 @@ class SpaManagerViews:
             return
         hot_tub_id = str(record.get("hot_tub_id", ""))
         hot_tub = self.application.repository.get_record("hot_tubs", hot_tub_id)
-        hot_tub_name = (
-            f"{hot_tub.get('make', '')} {hot_tub.get('model', '')}".strip()
-            if hot_tub
-            else "Not set"
-        )
+        hot_tub_name = _equipment_label(hot_tub) if hot_tub else "Not set"
         service_sku = str(record.get("service_sku", "")).strip()
         service_label = service_sku.replace("_", " ").title() if service_sku else "Not set"
         billable_value = record.get("billable_value")
@@ -1063,7 +1081,7 @@ class SpaManagerViews:
             ("Work Notes", str(record.get("work_notes", ""))),
             ("Task Checklist", str(record.get("task_checklist", ""))),
             ("Timestamp", str(record.get("timestamp", ""))),
-            ("Hot Tub", hot_tub_name),
+            ("Equipment", hot_tub_name),
         )
         self._send_template(
             HTTPStatus.OK,
@@ -1088,7 +1106,7 @@ class SpaManagerViews:
         record = record or {}
         hot_tubs = self.application.repository.list_records("hot_tubs")
         if not hot_tubs:
-            self._send_error_page("Add a property and hot tub before adding a visit.")
+            self._send_error_page("Add a property and equipment before adding a visit.")
             return
         default_hot_tub = str(record.get("hot_tub_id") or _query_first(query, "hot_tub_id") or "")
         if not record_id and default_hot_tub:
@@ -1115,7 +1133,7 @@ class SpaManagerViews:
             csrf_token=self._csrf_token(),
             record_id=str(record.get("id", "")),
             hot_tub_options=[
-                (str(tub["id"]), f"{tub.get('make', '')} {tub.get('model', '')}")
+                (str(tub["id"]), _equipment_label(tub))
                 for tub in hot_tubs
             ],
             default_hot_tub=default_hot_tub,
@@ -1145,7 +1163,7 @@ class SpaManagerViews:
         hot_tub_id = _first(form, "hot_tub_id").strip()
         hot_tub = self.application.repository.get_record("hot_tubs", hot_tub_id)
         if hot_tub is None:
-            self._send_error_page("Hot tub not found.")
+            self._send_error_page("Equipment not found.")
             return
         service_sku = _first(form, "service_sku").strip()
         if not service_sku:
@@ -1538,8 +1556,18 @@ def _property_display_name(prop: dict[str, object]) -> str:
         return site_nickname
     return _property_display_address(prop)
 
+def _equipment_type(tub: dict[str, object]) -> str:
+    """Return the equipment type, which older records do not have."""
+    return str(tub.get("equipment_type") or DEFAULT_EQUIPMENT_TYPE)
+
+def _equipment_label(tub: dict[str, object]) -> str:
+    """Return the display name followed by the type, for links and selectors."""
+    name = _hot_tub_display_name(tub)
+    equipment_type = _equipment_type(tub)
+    return name if name == equipment_type else f"{name} ({equipment_type})"
+
 def _hot_tub_display_name(tub: dict[str, object]) -> str:
-    """Return a hot-tub nickname or make/model fallback."""
+    """Return an equipment nickname, make/model, or type."""
     tub_nickname = str(tub.get("tub_nickname", "")).strip()
     if tub_nickname:
         return tub_nickname
@@ -1551,7 +1579,7 @@ def _hot_tub_display_name(tub: dict[str, object]) -> str:
         )
         if part
     )
-    return make_model or "Hot Tub"
+    return make_model or _equipment_type(tub)
 
 def _is_valid_phone(phone: str) -> bool:
     """Return whether a phone value contains 7 to 15 digits."""

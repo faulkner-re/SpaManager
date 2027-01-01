@@ -75,6 +75,12 @@ US_STATES = frozenset(
         "SD", "TN", "TX", "UT", "VT", "VA", "WA", "WV", "WI", "WY",
     }
 )
+# Stored in the hot_tubs collection, which predates pools and fountains. Records
+# without a type are hot tubs.
+DEFAULT_EQUIPMENT_TYPE = "Hot Tub"
+EQUIPMENT_TYPES = (DEFAULT_EQUIPMENT_TYPE, "Pool", "Fountain")
+COVERED_EQUIPMENT_TYPES = (DEFAULT_EQUIPMENT_TYPE, "Pool")
+COVER_FIELDS = ("cover_width_inches", "cover_height_inches", "cover_depth_inches")
 PRIMARY_SANITIZER_TYPES = frozenset(
     {
         "Bromine",
@@ -490,9 +496,12 @@ class SqliteRepository:
                         raise DataValidationError(f"{note_name} must be 120 characters or fewer")
         elif entity_name == "hot_tubs":
             self._require_text(record, "property_id")
+            equipment_type = record.get("equipment_type")
+            if equipment_type not in ("", None) and equipment_type not in EQUIPMENT_TYPES:
+                raise DataValidationError("Equipment Type is invalid")
             tub_nickname = record.get("tub_nickname")
             if tub_nickname is not None and not isinstance(tub_nickname, str):
-                raise DataValidationError("Tub Nickname must be text")
+                raise DataValidationError("Nickname must be text")
             primary_sanitizer = record.get("primary_sanitizer_type")
             if primary_sanitizer not in ("", None) and primary_sanitizer not in PRIMARY_SANITIZER_TYPES:
                 raise DataValidationError("Primary Sanitizer Type is invalid")
@@ -504,11 +513,7 @@ class SqliteRepository:
                 for sanitizer in secondary_sanitizers
             ):
                 raise DataValidationError("Secondary Sanitizer Type is invalid")
-            for dimension_name in (
-                "cover_width_inches",
-                "cover_height_inches",
-                "cover_depth_inches",
-            ):
+            for dimension_name in COVER_FIELDS:
                 dimension_value = record.get(dimension_name)
                 if dimension_value not in ("", None):
                     if not isinstance(dimension_value, str):
@@ -608,7 +613,7 @@ class SqliteRepository:
         elif entity_name == "hot_tubs":
             property_id = str(record["property_id"])
             if self._load_record(connection, "properties", property_id) is None:
-                raise DataValidationError("Hot tub references an unknown property")
+                raise DataValidationError("Equipment references an unknown property")
         elif entity_name == "visits":
             for relationship_name in ("customer_id", "property_id", "hot_tub_id"):
                 relationship_id = str(record[relationship_name])
@@ -644,8 +649,9 @@ class SqliteRepository:
                 (record_id,),
             ).fetchone()
             if child is not None:
+                label = "equipment" if entity_name == "hot_tubs" else entity_name[:-1]
                 raise DataValidationError(
-                    f"Cannot delete {entity_name[:-1]} while child records exist"
+                    f"Cannot delete {label} while child records exist"
                 )
 
     def _encrypt_sensitive_fields(
@@ -703,8 +709,11 @@ def _normalize_customer_record(record: dict[str, object]) -> dict[str, object]:
     return normalized
 
 def _normalize_hot_tub_record(record: dict[str, object]) -> dict[str, object]:
-    """Normalize hot-tub text and sanitizer fields."""
+    """Normalize equipment text and sanitizer fields, and drop unfitting ones."""
     normalized = deepcopy(record)
+    normalized["equipment_type"] = (
+        str(normalized.get("equipment_type") or "").strip() or DEFAULT_EQUIPMENT_TYPE
+    )
     normalized["tub_nickname"] = str(normalized.get("tub_nickname", "")).strip()
     normalized["primary_sanitizer_type"] = str(
         normalized.get("primary_sanitizer_type") or ""
@@ -717,12 +726,11 @@ def _normalize_hot_tub_record(record: dict[str, object]) -> dict[str, object]:
         for sanitizer in secondary_sanitizers
         if sanitizer in SECONDARY_SANITIZER_TYPES
     ]
-    for dimension_name in (
-        "cover_width_inches",
-        "cover_height_inches",
-        "cover_depth_inches",
-    ):
-        normalized[dimension_name] = str(normalized.get(dimension_name, "")).strip()
+    has_cover = normalized["equipment_type"] in COVERED_EQUIPMENT_TYPES
+    for dimension_name in COVER_FIELDS:
+        normalized[dimension_name] = (
+            str(normalized.get(dimension_name, "")).strip() if has_cover else ""
+        )
     return normalized
 
 def _normalize_property_record(record: dict[str, object]) -> dict[str, object]:

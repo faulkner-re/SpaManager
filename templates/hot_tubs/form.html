@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% from "components/forms.html" import csrf_field, text_field, number_field, text_area, select_options, simple_checkbox, delete_button %}
 {% from "components/customer_context_card.html" import customer_context_card %}
-{% block title %}Hot tub{% endblock %}
+{% block title %}Equipment{% endblock %}
 {% block content %}
 <section aria-labelledby="page-title" class="blueprint-page hot-tubs-blueprint">
   <header class="list-heading"><h1 id="page-title">{{ heading }}</h1></header>
@@ -16,7 +16,10 @@
         {% endfor %}
       </select>
     </label>
-    {{ text_field("tub_nickname", "Tub Nickname", values.tub_nickname) }}
+    <label>Type
+      <select name="equipment_type" required data-equipment-type>{{ select_options(equipment_type_options, equipment_type) }}</select>
+    </label>
+    {{ text_field("tub_nickname", "Nickname", values.tub_nickname) }}
     {{ text_field("make", "Make", values.make) }}
     {{ text_field("model", "Model", values.model) }}
     {{ text_field("serial_number", "Serial number", values.serial_number) }}
@@ -32,7 +35,7 @@
       <legend>Secondary Sanitizer Type</legend>
       {% for label, checked in secondary_sanitizers %}{{ simple_checkbox("secondary_sanitizers", label, checked) }}{% endfor %}
     </fieldset>
-    <fieldset class="cover-dimensions">
+    <fieldset class="cover-dimensions" data-fits-types="{{ covered_equipment_types|join('|') }}">
       <legend>Cover Measurements (inches)</legend>
       {{ number_field("cover_width_inches", "Width", values.cover_width_inches, "0", "", "0.1") }}
       {{ number_field("cover_height_inches", "Height", values.cover_height_inches, "0", "", "0.1") }}
@@ -41,7 +44,7 @@
     {{ text_field("warranty_details", "Warranty details", values.warranty_details) }}
     {{ text_area("notes", "Notes", values.notes) }}
     <div class="form-actions">
-      <button type="submit">Save hot tub</button>
+      <button type="submit">Save equipment</button>
       <a class="button secondary" href="/hot-tubs">Cancel</a>
       {{ delete_button("/hot-tubs", record_id) }}
     </div>

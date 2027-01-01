@@ -1375,7 +1375,7 @@ class HttpApplicationTests(unittest.TestCase):
             form_connection.close()
             self.assertEqual(form_response.status, 200)
             self.assertIn(
-                '<fieldset class="cover-dimensions">',
+                '<fieldset class="cover-dimensions" data-fits-types="Hot Tub|Pool">',
                 form_body,
             )
             self.assertIn('name="cover_width_inches"', form_body)
@@ -2243,6 +2243,118 @@ class CsvTests(unittest.TestCase):
                 dict(os.environ),
                 {"SPA_MANAGER_DATA_KEY": "abc=", "SPA_MANAGER_PORT": "2", "PATH": "ok"},
             )
+
+
+class EquipmentTypeTests(SignedInTestCase):
+    """Test hot tubs, pools, and fountains."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        customer = self.repository.create_record(
+            "customers", {"first_name": "Alex", "last_name": "Customer"}
+        )
+        self.property = self.repository.create_record(
+            "properties",
+            {"customer_id": customer["id"], "street_address": "1 Main", "city": "Town"},
+        )
+
+    def _save(self, **fields: str) -> object:
+        return self._post("/hot-tubs/save", property_id=str(self.property["id"]), **fields)
+
+    def _body(self, path: str) -> str:
+        response = self.client.get(path)
+        self.assertEqual(response.status_code, 200)
+        return response.get_data(as_text=True)
+
+    def test_each_type_can_be_created_edited_viewed_and_visited(self) -> None:
+        for equipment_type, has_cover in (("Hot Tub", True), ("Pool", True), ("Fountain", False)):
+            with self.subTest(equipment_type=equipment_type):
+                name = f"My {equipment_type}"
+                response = self._save(
+                    equipment_type=equipment_type, tub_nickname=name, cover_width_inches="84"
+                )
+                self.assertEqual(response.status_code, 303)
+                record = next(
+                    record
+                    for record in self.repository.list_records("hot_tubs")
+                    if record["tub_nickname"] == name
+                )
+                self.assertEqual(record["equipment_type"], equipment_type)
+                self.assertEqual(record["cover_width_inches"], "84" if has_cover else "")
+                path = f"/hot-tubs/{record['id']}"
+                body = self._body(path)
+                self.assertIn(f"{equipment_type} Details", body)
+                self.assertEqual("Cover Measurements" in body, has_cover)
+                self.assertIn(
+                    f'value="{equipment_type}" selected', self._body(f"{path}/edit")
+                )
+                self._save(id=str(record["id"]), equipment_type=equipment_type, make="New make")
+                edited = self.repository.get_record("hot_tubs", str(record["id"]))
+                self.assertEqual(edited["make"], "New make")
+                self.assertEqual(edited["equipment_type"], equipment_type)
+
+                self._save(
+                    id=str(record["id"]), equipment_type=equipment_type, tub_nickname=name
+                )
+                label = f"{name} ({equipment_type})"
+                self.assertIn(label, self._body("/visits/new"))
+                response = self._post(
+                    "/visits/save", hot_tub_id=str(record["id"]), service_sku=self._any_sku()
+                )
+                self.assertEqual(response.status_code, 303)
+                visit = next(
+                    visit
+                    for visit in self.repository.list_records("visits")
+                    if visit["hot_tub_id"] == record["id"]
+                )
+                self.assertIn(label, self._body(f"/visits/{visit['id']}"))
+
+    def _any_sku(self) -> str:
+        return next(iter(self.client.application.extensions["spa_manager"].service_prices))
+
+    def test_changing_to_a_fountain_drops_the_cover(self) -> None:
+        self._save(equipment_type="Pool", cover_width_inches="84")
+        record_id = str(self.repository.list_records("hot_tubs")[0]["id"])
+
+        self._save(id=record_id, equipment_type="Fountain", cover_width_inches="84")
+
+        record = self.repository.get_record("hot_tubs", record_id)
+        self.assertEqual(record["cover_width_inches"], "")
+
+    def test_unknown_type_is_refused(self) -> None:
+        self.assertEqual(self._save(equipment_type="Sauna").status_code, 400)
+        with self.assertRaises(DataValidationError):
+            self.repository.create_record(
+                "hot_tubs", {"property_id": self.property["id"], "equipment_type": "Sauna"}
+            )
+        self.assertEqual(self.repository.list_records("hot_tubs"), [])
+
+    def test_record_from_before_types_opens_as_a_hot_tub(self) -> None:
+        old_record = {
+            "schema_version": 1,
+            "id": "old",
+            "property_id": self.property["id"],
+            "make": "Acme",
+            "cover_width_inches": "84",
+        }
+        _write_raw_record(
+            self.data_directory, "hot_tubs", "old", json.dumps(old_record)
+        )
+        self.repository.create_record(
+            "visits",
+            {
+                "customer_id": self.property["customer_id"],
+                "property_id": self.property["id"],
+                "hot_tub_id": "old",
+                "date": "2026-01-01",
+            },
+        )
+
+        body = self._body("/hot-tubs/old")
+        self.assertIn("Hot Tub Details", body)
+        self.assertIn("Width: 84 inches", body)
+        self.assertIn('<td data-label="Type">Hot Tub</td>', self._body("/hot-tubs"))
+        self.assertIn("2026-01-01", self._body("/visits?hot_tub_id=old"))
 
 
 class HardeningTests(SignedInTestCase):

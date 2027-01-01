@@ -370,7 +370,8 @@ textarea {
   font-weight: 700;
 }
 
-.short-note[hidden] {
+.short-note[hidden],
+.cover-dimensions[hidden] {
   display: none;
 }
 

@@ -23,7 +23,7 @@
         <td data-label="Service address">{{ row.name }}</td>
         <td data-label="Visit Frequency">{{ row.visit_frequency }}</td>
         <td data-label="Parking">{{ row.parking }}</td>
-        <td data-label="Actions"><a class="button secondary" href="/properties/{{ row.id }}" aria-label="View property: {{ row.name }}">View</a>{% if is_manager %}<a class="button secondary" href="/properties/{{ row.id }}/edit" aria-label="Edit property: {{ row.name }}">Edit</a>{% endif %}<a class="button secondary" href="/hot-tubs?property_id={{ row.id }}">Hot tubs</a></td>
+        <td data-label="Actions"><a class="button secondary" href="/properties/{{ row.id }}" aria-label="View property: {{ row.name }}">View</a>{% if is_manager %}<a class="button secondary" href="/properties/{{ row.id }}/edit" aria-label="Edit property: {{ row.name }}">Edit</a>{% endif %}<a class="button secondary" href="/hot-tubs?property_id={{ row.id }}">Equipment</a></td>
       </tr>
       {% else %}
       {{ empty_row(4, "No properties yet.") }}

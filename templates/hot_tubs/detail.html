@@ -1,9 +1,9 @@
 {% extends "base.html" %}
 {% from "components/detail.html" import detail_page %}
-{% block title %}Hot Tub{% endblock %}
+{% block title %}{{ equipment_type }}{% endblock %}
 {% block content %}
 <section aria-labelledby="page-title" class="blueprint-page hot-tubs-blueprint">
-  {{ detail_page("Hot Tub", fields, ("/hot-tubs/" ~ record_id ~ "/edit") if is_manager else "", "/hot-tubs") }}
+  {{ detail_page(equipment_type, fields, ("/hot-tubs/" ~ record_id ~ "/edit") if is_manager else "", "/hot-tubs") }}
   <section class="detail-section">
     <h2>Related Records</h2>
     <a class="button secondary" href="/properties/{{ property_id }}">View Property</a>

@@ -52,7 +52,7 @@ Templates are rendered with Jinja2 autoescaping through `flask.render_template`.
 
 ### Domain model
 
-`Customer -> Property -> Hot Tub -> Visit`. Keep these as separate records (a hot tub can change ownership when a property sells). Visits keep timestamped history for readings, chemicals, and notes.
+`Customer -> Property -> Equipment -> Visit`. Equipment is a hot tub, pool, or fountain (`EQUIPMENT_TYPES`). The UI says "Equipment", but the table, CSV file, routes, and link field keep their older names (`hot_tubs`, `/hot-tubs`, `hot_tub_id`). A record without `equipment_type` is a hot tub. Fields that do not fit a type are blanked in `_normalize_hot_tub_record` and hidden with `data-fits-types`. Keep these as separate records (equipment can change ownership when a property sells). Visits keep timestamped history for readings, chemicals, and notes.
 
 ### Configuration
 

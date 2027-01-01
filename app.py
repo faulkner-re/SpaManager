@@ -393,7 +393,7 @@ def create_app(application: SpaManagerApplication | None = None) -> Flask:
                 record_id,
                 "/hot-tubs",
                 _form_values(),
-                "hot tub",
+                "equipment",
             )
         return _response(views)
 

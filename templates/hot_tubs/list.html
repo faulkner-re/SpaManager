@@ -1,17 +1,18 @@
 {% extends "base.html" %}
 {% from "components/empty_row.html" import empty_row %}
-{% block title %}Hot tubs{% endblock %}
+{% block title %}Equipment{% endblock %}
 {% block content %}
 <section aria-labelledby="page-title" class="blueprint-page hot-tubs-blueprint">
   <header class="list-heading">
-    <h1 id="page-title">Hot tubs</h1>
-    {% if is_manager %}<a class="button" href="{{ new_link }}">Add hot tub</a>{% endif %}
+    <h1 id="page-title">Equipment</h1>
+    {% if is_manager %}<a class="button" href="{{ new_link }}">Add equipment</a>{% endif %}
   </header>
   <div class="table-wrap">
     <table>
-      <caption class="sr-only">Hot tubs</caption>
+      <caption class="sr-only">Equipment</caption>
       <thead>
         <tr>
+          <th scope="col">Type</th>
           <th scope="col">Make</th>
           <th scope="col">Model</th>
           <th scope="col">Visit Frequency</th>
@@ -21,17 +22,18 @@
       <tbody>
         {% for row in rows %}
         <tr>
+          <td data-label="Type">{{ row.equipment_type }}</td>
           <td data-label="Make">{{ row.name }}</td>
           <td data-label="Model">{{ row.model }}</td>
           <td data-label="Visit Frequency">{{ row.visit_frequency }}</td>
           <td data-label="Actions">
-            <a class="button secondary" href="/hot-tubs/{{ row.id }}" aria-label="View hot tub: {{ row.name }}">View</a>
-            {% if is_manager %}<a class="button secondary" href="/hot-tubs/{{ row.id }}/edit" aria-label="Edit hot tub: {{ row.name }}">Edit</a>{% endif %}
+            <a class="button secondary" href="/hot-tubs/{{ row.id }}" aria-label="View equipment: {{ row.name }}">View</a>
+            {% if is_manager %}<a class="button secondary" href="/hot-tubs/{{ row.id }}/edit" aria-label="Edit equipment: {{ row.name }}">Edit</a>{% endif %}
             <a class="button secondary" href="/visits?hot_tub_id={{ row.id }}">Visits</a>
           </td>
         </tr>
         {% else %}
-        {{ empty_row(4, "No hot tubs yet.") }}
+        {{ empty_row(5, "No equipment yet.") }}
         {% endfor %}
       </tbody>
     </table>
