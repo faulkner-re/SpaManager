@@ -1,12 +1,15 @@
-"""Focused tests for SpaManager JSON storage and security."""
+"""Focused tests for SpaManager storage and security."""
 
 from __future__ import annotations
 
 import json
 import os
+import sqlite3
+import tarfile
 import tempfile
 import threading
 import unittest
+from contextlib import closing
 from pathlib import Path
 from unittest import mock
 
@@ -21,6 +24,8 @@ from config import (
     load_settings,
     load_service_prices,
 )
+from spa_manager_backup import DATABASE_FILE as BACKUP_DATABASE_FILE, create_backup
+from spa_manager_migrate import migrate_json_records
 from spa_manager_views import (
     SpaManagerApplication,
     _customer_context,
@@ -42,8 +47,9 @@ from spa_manager_security import (
 )
 from spa_manager_storage import (
     BACKUPS_DISABLED_FILE,
+    DATABASE_FILE,
     DataValidationError,
-    JsonRepository,
+    SqliteRepository,
 )
 
 
@@ -55,6 +61,20 @@ def make_server(application: SpaManagerApplication) -> object:
         create_app(application),
         threaded=True,
     )
+
+
+def _write_raw_record(
+    data_directory: Path,
+    entity_name: str,
+    record_id: str,
+    record_text: str,
+) -> None:
+    """Store record text directly, bypassing repository validation."""
+    with closing(sqlite3.connect(data_directory / DATABASE_FILE)) as connection, connection:
+        connection.execute(
+            f"INSERT OR REPLACE INTO {entity_name} (id, record) VALUES (?, ?)",
+            (record_id, record_text),
+        )
 
 
 TEMPLATES_DIRECTORY = Path(__file__).resolve().parents[1] / "templates"
@@ -87,7 +107,7 @@ def _render_customer_card(context: dict[str, str]) -> str:
     return template.render(card=context)
 
 
-class JsonRepositoryTests(unittest.TestCase):
+class SqliteRepositoryTests(unittest.TestCase):
     """Test file-backed domain persistence."""
 
     def setUp(self) -> None:
@@ -97,7 +117,7 @@ class JsonRepositoryTests(unittest.TestCase):
             self.data_directory / ".secret-key",
             Fernet.generate_key().decode("ascii"),
         )
-        self.repository = JsonRepository(
+        self.repository = SqliteRepository(
             self.data_directory,
             self.secret_manager,
         )
@@ -273,7 +293,7 @@ class JsonRepositoryTests(unittest.TestCase):
         self.assertEqual(loaded_visit["water_temperature"], "102.5")
         self.assertEqual(loaded_visit["calcium_hardness"], "250")
 
-    def test_sensitive_property_fields_are_encrypted_in_json(self) -> None:
+    def test_sensitive_property_fields_are_encrypted_in_database(self) -> None:
         customer = self.repository.create_record(
             "customers",
             {"first_name": "Alex", "last_name": "Customer"},
@@ -289,10 +309,14 @@ class JsonRepositoryTests(unittest.TestCase):
                 "access_code": "Gate-123 / Lock-456",
             },
         )
-        record_path = self.data_directory / "properties" / f"{prop['id']}.json"
-        raw_record = json.loads(record_path.read_text(encoding="utf-8"))
+        database_path = self.data_directory / DATABASE_FILE
+        with closing(sqlite3.connect(database_path)) as connection:
+            row = connection.execute(
+                "SELECT record FROM properties WHERE id = ?", (prop["id"],)
+            ).fetchone()
+        raw_record = json.loads(row[0])
 
-        self.assertNotIn("Gate-123 / Lock-456", record_path.read_text(encoding="utf-8"))
+        self.assertNotIn(b"Gate-123 / Lock-456", database_path.read_bytes())
         self.assertTrue(raw_record["access_code"].startswith("encrypted:v1:"))
 
         loaded = self.repository.get_record("properties", str(prop["id"]))
@@ -404,10 +428,105 @@ class JsonRepositoryTests(unittest.TestCase):
 
 
     def test_malformed_json_is_reported(self) -> None:
-        customer_directory = self.data_directory / "customers"
-        (customer_directory / "broken.json").write_text("{broken", encoding="utf-8")
+        _write_raw_record(self.data_directory, "customers", "broken", "{broken")
         with self.assertRaises(DataValidationError):
             self.repository.list_records("customers")
+
+    def _create_property(self) -> tuple[dict[str, object], dict[str, object]]:
+        customer = self.repository.create_record(
+            "customers", {"first_name": "Alex", "last_name": "Customer"}
+        )
+        prop = self.repository.create_record(
+            "properties",
+            {"customer_id": customer["id"], "street_address": "1 Main", "city": "Town"},
+        )
+        return customer, prop
+
+    def test_records_survive_reopening_the_database(self) -> None:
+        customer, prop = self._create_property()
+
+        reopened = SqliteRepository(self.data_directory, self.secret_manager)
+
+        self.assertEqual(
+            reopened.get_record("customers", str(customer["id"])),
+            self.repository.get_record("customers", str(customer["id"])),
+        )
+        self.assertEqual(len(reopened.list_records("properties")), 1)
+        self.assertEqual(reopened.list_records("properties")[0]["id"], prop["id"])
+
+    def test_failed_write_leaves_the_database_unchanged(self) -> None:
+        customer, _prop = self._create_property()
+        customer_id = str(customer["id"])
+        before = self.repository.get_record("customers", customer_id)
+
+        with self.assertRaises(DataValidationError):
+            self.repository.update_record(
+                "customers", customer_id, {"first_name": "Sam", "phone": "bad"}
+            )
+        with self.assertRaises(RuntimeError):
+            with self.repository._transaction() as connection:
+                connection.execute("DELETE FROM properties")
+                raise RuntimeError("interrupted")
+
+        self.assertEqual(self.repository.get_record("customers", customer_id), before)
+        self.assertEqual(len(self.repository.list_records("properties")), 1)
+
+    def test_links_to_missing_or_used_records_are_refused(self) -> None:
+        customer, prop = self._create_property()
+
+        with self.assertRaises(DataValidationError):
+            self.repository.create_record("hot_tubs", {"property_id": "missing"})
+        with self.assertRaises(DataValidationError):
+            self.repository.delete_record("customers", str(customer["id"]))
+        # The database refuses too, without help from the Python checks.
+        for statement in (
+            "DELETE FROM customers",
+            "UPDATE properties SET record = json_set(record, '$.customer_id', 'missing')",
+        ):
+            with self.subTest(statement=statement):
+                with self.assertRaises(sqlite3.IntegrityError):
+                    with self.repository._transaction() as connection:
+                        connection.execute(statement)
+        self.assertEqual(
+            self.repository.get_record("properties", str(prop["id"]))["customer_id"],
+            customer["id"],
+        )
+
+    def test_concurrent_updates_keep_every_change(self) -> None:
+        customer, _prop = self._create_property()
+        customer_id = str(customer["id"])
+        changes = [{f"field_{number}": number} for number in range(8)]
+        threads = [
+            threading.Thread(
+                target=self.repository.update_record,
+                args=("customers", customer_id, change),
+            )
+            for change in changes
+        ]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+
+        loaded = self.repository.get_record("customers", customer_id)
+        for change in changes:
+            self.assertLessEqual(change.items(), loaded.items())
+
+    def test_link_and_username_lookups_use_indexes(self) -> None:
+        with closing(sqlite3.connect(self.data_directory / DATABASE_FILE)) as connection:
+            for table, column in (
+                ("properties", "customer_id"),
+                ("hot_tubs", "property_id"),
+                ("visits", "customer_id"),
+                ("visits", "property_id"),
+                ("visits", "hot_tub_id"),
+                ("users", "username"),
+            ):
+                with self.subTest(table=table, column=column):
+                    plan = connection.execute(
+                        f"EXPLAIN QUERY PLAN SELECT 1 FROM {table} WHERE {column} = 'x'"
+                    ).fetchone()
+                    self.assertIn(f"{table}_{column}", plan[-1])
 
     def test_note_fields_reject_more_than_512_characters(self) -> None:
         customer = self.repository.create_record(
@@ -863,7 +982,7 @@ class HttpApplicationTests(unittest.TestCase):
                 data_directory / ".secret-key",
                 Fernet.generate_key().decode("ascii"),
             )
-            repository = JsonRepository(data_directory, secret_manager)
+            repository = SqliteRepository(data_directory, secret_manager)
             session_store = SessionStore(60)
             settings = ApplicationSettings(
                 host="127.0.0.1",
@@ -1285,7 +1404,7 @@ class AccessibilityHttpTests(unittest.TestCase):
             data_directory / ".secret-key",
             Fernet.generate_key().decode("ascii"),
         )
-        self.repository = JsonRepository(data_directory, secret_manager)
+        self.repository = SqliteRepository(data_directory, secret_manager)
         self.session_store = SessionStore(60)
         settings = ApplicationSettings(
             host="127.0.0.1",
@@ -1453,7 +1572,7 @@ class SignedInTestCase(unittest.TestCase):
             self.data_directory / ".secret-key",
             Fernet.generate_key().decode("ascii"),
         )
-        self.repository = JsonRepository(self.data_directory, secret_manager)
+        self.repository = SqliteRepository(self.data_directory, secret_manager)
         settings = ApplicationSettings(
             host="127.0.0.1",
             port=0,
@@ -1639,9 +1758,8 @@ class UserManagementTests(SignedInTestCase):
 
     def test_legacy_role_is_repaired_and_defaults_to_user(self) -> None:
         record = {**self.staff, "role": "owner"}
-        (self.data_directory / "users" / f"{self.staff['id']}.json").write_text(
-            json.dumps(record),
-            encoding="utf-8",
+        _write_raw_record(
+            self.data_directory, "users", str(self.staff["id"]), json.dumps(record)
         )
 
         body = self.client.get(f"/users/{self.staff['id']}/edit").get_data(as_text=True)
@@ -1795,6 +1913,145 @@ class UserManagementTests(SignedInTestCase):
         self.assertEqual(len(self.repository.list_records("users")), 2)
 
 
+class MigrationAndBackupTests(unittest.TestCase):
+    """Test the move from JSON files and the daily backup script."""
+
+    def setUp(self) -> None:
+        temporary_directory = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary_directory.cleanup)
+        self.root = Path(temporary_directory.name)
+        self.data_directory = self.root / "data"
+        self.secret_manager = SecretManager.create(
+            self.data_directory / ".secret-key",
+            Fernet.generate_key().decode("ascii"),
+        )
+        common = {
+            "schema_version": 1,
+            "created_at": "2026-01-02T03:04:05+00:00",
+            "updated_at": "2026-02-03T04:05:06+00:00",
+        }
+        self.records = {
+            "customers": {
+                **common,
+                "id": "customer-1",
+                "first_name": "Zo\u00eb",
+                "last_name": "Customer",
+            },
+            "properties": {
+                **common,
+                "id": "property-1",
+                "customer_id": "customer-1",
+                "street_address": "1 Main",
+                "city": "Town",
+                "access_code": self.secret_manager.encrypt("Gate-123"),
+            },
+            "hot_tubs": {**common, "id": "tub-1", "property_id": "property-1"},
+            "visits": {
+                **common,
+                "id": "visit-1",
+                "customer_id": "customer-1",
+                "property_id": "property-1",
+                "hot_tub_id": "tub-1",
+                "date": "2026-01-01",
+            },
+            # An invalid role must not stop the move.
+            "users": {
+                **common,
+                "id": "user-1",
+                "username": "boss",
+                "password_hash": hash_password("test-password"),
+                "role": "owner",
+            },
+        }
+        for entity_name, record in self.records.items():
+            self._write_json(entity_name, record)
+
+    def _write_json(self, entity_name: str, record: dict[str, object]) -> Path:
+        record_path = self.data_directory / entity_name / f"{record['id']}.json"
+        record_path.parent.mkdir(parents=True, exist_ok=True)
+        record_path.write_text(json.dumps(record, ensure_ascii=False), encoding="utf-8")
+        return record_path
+
+    def _assert_records_match(self, data_directory: Path) -> None:
+        repository = SqliteRepository(data_directory, self.secret_manager)
+        for entity_name, original in self.records.items():
+            with self.subTest(entity_name=entity_name):
+                loaded = repository.get_record(entity_name, str(original["id"]))
+                expected = dict(original)
+                if entity_name == "properties":
+                    expected["access_code"] = "Gate-123"
+                self.assertLessEqual(expected.items(), loaded.items())
+        user = repository.find_user("boss")
+        self.assertTrue(verify_password("test-password", str(user["password_hash"])))
+
+    def test_migration_copies_every_record_unchanged(self) -> None:
+        counts = migrate_json_records(self.data_directory)
+
+        self.assertEqual(counts, dict.fromkeys(self.records, 1))
+        self._assert_records_match(self.data_directory)
+        self.assertTrue((self.data_directory / "users" / "user-1.json").exists())
+        with self.assertRaisesRegex(DataValidationError, "already exists"):
+            migrate_json_records(self.data_directory)
+
+    def test_migration_names_a_bad_file_and_saves_nothing(self) -> None:
+        cases = {
+            "malformed": ("customers", "{broken"),
+            "invalid": ("customers", json.dumps({"schema_version": 1, "id": "bad"})),
+            "orphan": (
+                "hot_tubs",
+                json.dumps({"schema_version": 1, "id": "bad", "property_id": "missing"}),
+            ),
+            "wrong name": (
+                "customers",
+                json.dumps({**self.records["customers"], "id": "other"}),
+            ),
+        }
+        for label, (entity_name, text) in cases.items():
+            with self.subTest(label=label):
+                bad_path = self.data_directory / entity_name / "bad.json"
+                bad_path.write_text(text, encoding="utf-8")
+                with self.assertRaisesRegex(DataValidationError, "bad.json"):
+                    migrate_json_records(self.data_directory)
+                bad_path.unlink()
+                self.assertFalse((self.data_directory / DATABASE_FILE).exists())
+                self.assertEqual(list(self.data_directory.glob(".migrate-*")), [])
+
+    def test_app_refuses_to_start_before_the_migration(self) -> None:
+        environment = {"SPA_MANAGER_DATA_DIRECTORY": str(self.data_directory)}
+        with mock.patch.dict(os.environ, environment):
+            with self.assertRaisesRegex(SystemExit, "spa_manager_migrate.py"):
+                create_app()
+            self.assertFalse((self.data_directory / DATABASE_FILE).exists())
+            migrate_json_records(self.data_directory)
+            create_app()
+
+    def test_backup_during_a_write_restores_every_record(self) -> None:
+        migrate_json_records(self.data_directory)
+        (self.data_directory / ".secret-key").write_text("secret", encoding="utf-8")
+        backup_directory = self.root / "backups"
+        backup_directory.mkdir()
+        repository = SqliteRepository(self.data_directory, self.secret_manager)
+
+        with repository._transaction() as connection:
+            connection.execute("DELETE FROM visits")
+            archive_path = create_backup(self.data_directory, backup_directory)
+
+        self.assertEqual(list(backup_directory.iterdir()), [archive_path])
+        with tarfile.open(archive_path) as archive:
+            names = archive.getnames()
+            self.assertNotIn("data/.secret-key", names)
+            self.assertEqual(names.count(f"data/{DATABASE_FILE}"), 1)
+            restored = self.root / "restored"
+            restored.mkdir()
+            (restored / DATABASE_FILE).write_bytes(
+                archive.extractfile(f"data/{DATABASE_FILE}").read()
+            )
+        self._assert_records_match(restored)
+
+    def test_backup_script_uses_the_application_database_name(self) -> None:
+        self.assertEqual(BACKUP_DATABASE_FILE, DATABASE_FILE)
+
+
 class HardeningTests(SignedInTestCase):
     """Test defenses against automated attacks and page-breaking input."""
 
@@ -1940,7 +2197,7 @@ class RouteProtectionTests(unittest.TestCase):
             data_directory / ".secret-key",
             Fernet.generate_key().decode("ascii"),
         )
-        repository = JsonRepository(data_directory, secret_manager)
+        repository = SqliteRepository(data_directory, secret_manager)
         self.data_directory = data_directory
         self.repository = repository
         settings = ApplicationSettings(
@@ -1996,9 +2253,7 @@ class RouteProtectionTests(unittest.TestCase):
         )
 
     def _write_legacy_user(self, username: str, **fields: str) -> None:
-        """Write a user file directly, bypassing write-time role validation."""
-        users_directory = self.data_directory / "users"
-        users_directory.mkdir(parents=True, exist_ok=True)
+        """Write a user record directly, bypassing write-time role validation."""
         record = {
             "schema_version": 1,
             "id": username,
@@ -2006,10 +2261,7 @@ class RouteProtectionTests(unittest.TestCase):
             "password_hash": hash_password("test-password"),
             **fields,
         }
-        (users_directory / f"{username}.json").write_text(
-            json.dumps(record),
-            encoding="utf-8",
-        )
+        _write_raw_record(self.data_directory, "users", username, json.dumps(record))
 
     def _sign_in(self, username: str) -> None:
         token, _ = self.session_store.create(username)
@@ -2236,7 +2488,7 @@ class LoginThrottleTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary_directory:
             data_directory = Path(temporary_directory)
             secret_manager = SecretManager.create(data_directory / ".secret-key")
-            repository = JsonRepository(data_directory, secret_manager)
+            repository = SqliteRepository(data_directory, secret_manager)
             repository.create_record(
                 "users",
                 {

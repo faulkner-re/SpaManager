@@ -29,7 +29,7 @@ from spa_manager_security import (
 )
 from spa_manager_storage import (
     DataValidationError,
-    JsonRepository,
+    SqliteRepository,
 )
 
 APP_ROOT = Path(__file__).resolve().parent
@@ -100,7 +100,7 @@ class SpaManagerApplication:
     def __init__(
         self,
         settings: ApplicationSettings,
-        repository: JsonRepository,
+        repository: SqliteRepository,
         session_store: SessionStore,
         service_prices: dict[str, str],
     ) -> None:
@@ -1467,7 +1467,7 @@ def _customer_display_name(customer: dict[str, object]) -> str:
     return str(customer.get("name", "")).strip()
 
 def _property_customer_name(
-    repository: JsonRepository,
+    repository: SqliteRepository,
     prop: dict[str, object],
 ) -> str:
     """Return the customer name linked to a property."""
@@ -1479,7 +1479,7 @@ def _property_customer_name(
     return name or "Not set"
 
 def _property_customer_field(
-    repository: JsonRepository,
+    repository: SqliteRepository,
     prop: dict[str, object],
     field_name: str,
 ) -> str:

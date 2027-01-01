@@ -2,7 +2,7 @@
 
 Introducing SpaManager!
 
-Simple Databaseless CRM custom built for small Pool/Spa/Hottub Service Businesses.
+Simple CRM custom built for small Pool/Spa/Hottub Service Businesses. Records live in one SQLite file, so there is no database server to run.
 
 Built on Python3 Flask with waitress. Meant to be hosted behind Caddy Web Server.
 
@@ -109,9 +109,20 @@ sudo systemctl daemon-reload
 sudo systemctl restart spa_manager
 ```
 
+#### Moving from JSON files to SQLite
+
+Needed once, when updating an install that still stores records as JSON files. Until it is done, the new version refuses to start. Run it after the update steps above:
+
+```bash
+sudo -u spa_manager /opt/spa_manager/.venv/bin/python /opt/spa_manager/spa_manager_migrate.py /opt/spa_manager/data
+sudo systemctl restart spa_manager
+```
+
+It creates `data/spa_manager.db` and prints the number of records copied. If a file is invalid, it names the file and saves nothing. The JSON files are not changed. Once you have checked the records in the app, delete the old folders `customers`, `properties`, `hot_tubs`, `visits` and `users` from `data`.
+
 ### Backup
 
-A timer writes `/var/backups/spa_manager/spa_manager-YYYY-MM-DD.tar.gz` daily and deletes archives older than 30 days. They are readable by root only. Copy them off the server regularly: a backup on the same disk does not survive losing the disk.
+A timer writes `/var/backups/spa_manager/spa_manager-YYYY-MM-DD.tar.gz` daily and deletes archives older than 30 days. They are readable by root only. Each holds a consistent copy of the database, even if the app was in use. Copy them off the server regularly: a backup on the same disk does not survive losing the disk.
 
 ```bash
 sudo systemctl start spa_manager-backup    # back up now
@@ -134,6 +145,8 @@ sudo systemctl start spa_manager
 ```
 
 `.env` must hold the same key that was in use when the backup was made. If you use the key file instead, copy your saved `.secret-key` into `data` before the `chown`. Once you have checked the restored records, delete `data.old`.
+
+An archive from before the move to SQLite holds JSON files. After restoring one, also run the command in [Moving from JSON files to SQLite](#moving-from-json-files-to-sqlite).
 
 ## License
 
