@@ -5,6 +5,7 @@ SQLite storage for SpaManager records.
 
 from __future__ import annotations
 
+import calendar
 import json
 import math
 import re
@@ -12,7 +13,7 @@ import sqlite3
 import uuid
 from contextlib import closing, contextmanager
 from copy import deepcopy
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Iterator, Optional
 
@@ -66,6 +67,11 @@ VISIT_FREQUENCIES = frozenset(
         "One Off",
     }
 )
+# "One Off" is left out on purpose: it never repeats.
+WEEKLY_INTERVAL_DAYS = {"Weekly": 7, "Bi-Weekly": 14}
+MONTHLY_FREQUENCY = "Monthly"
+VISIT_SCHEDULED = "Scheduled"
+VISIT_COMPLETED = "Completed"
 US_STATES = frozenset(
     {
         "AL", "AK", "AZ", "AR", "CA", "CO", "CT", "DE", "FL", "GA",
@@ -220,6 +226,16 @@ class SqliteRepository:
     ) -> dict[str, object]:
         """Create a record with generated ID and timestamps."""
         self._validate_entity_name(entity_name)
+        with self._transaction() as connection:
+            return self._create(connection, entity_name, record)
+
+    def _create(
+        self,
+        connection: sqlite3.Connection,
+        entity_name: str,
+        record: dict[str, object],
+    ) -> dict[str, object]:
+        """Create a record inside the caller's transaction."""
         now = _utc_timestamp()
         new_record = deepcopy(record)
         if entity_name == "customers":
@@ -230,9 +246,8 @@ class SqliteRepository:
         new_record["schema_version"] = SCHEMA_VERSION
         new_record["created_at"] = now
         new_record["updated_at"] = now
-        with self._transaction() as connection:
-            self._validate_relationships(connection, entity_name, new_record)
-            self._write_record(connection, entity_name, new_record)
+        self._validate_relationships(connection, entity_name, new_record)
+        self._write_record(connection, entity_name, new_record)
         return deepcopy(new_record)
 
     def update_record(
@@ -247,18 +262,124 @@ class SqliteRepository:
             existing = self._load_record(connection, entity_name, record_id)
             if existing is None:
                 raise KeyError(f"{entity_name} record not found: {record_id}")
-            updated = deepcopy(existing)
-            updated.update(deepcopy(changes))
-            if entity_name == "customers":
-                updated["preferred_contact_method"] = str(
-                    updated.get("preferred_contact_method") or "Text"
-                ).strip()
-            updated["id"] = record_id
-            updated["schema_version"] = SCHEMA_VERSION
-            updated["updated_at"] = _utc_timestamp()
-            self._validate_relationships(connection, entity_name, updated)
-            self._write_record(connection, entity_name, updated)
+            return self._update(connection, entity_name, existing, changes)
+
+    def _update(
+        self,
+        connection: sqlite3.Connection,
+        entity_name: str,
+        existing: dict[str, object],
+        changes: dict[str, object],
+    ) -> dict[str, object]:
+        """Save changes to a loaded record inside the caller's transaction."""
+        updated = deepcopy(existing)
+        updated.update(deepcopy(changes))
+        if entity_name == "customers":
+            updated["preferred_contact_method"] = str(
+                updated.get("preferred_contact_method") or "Text"
+            ).strip()
+        updated["id"] = existing["id"]
+        updated["schema_version"] = SCHEMA_VERSION
+        updated["updated_at"] = _utc_timestamp()
+        self._validate_relationships(connection, entity_name, updated)
+        self._write_record(connection, entity_name, updated)
         return deepcopy(updated)
+
+    def save_visit(
+        self,
+        record_id: str,
+        fields: dict[str, object],
+        today: str,
+    ) -> bool:
+        """Create or update a visit, and schedule the next one when completed.
+
+        Args:
+            record_id: The visit to update, or an empty string to create one.
+            fields: The visit's fields. An update keeps its first timestamp.
+            today: The current local ISO date. The next visit is always later.
+
+        Returns:
+            Whether a next visit was created.
+
+        Raises:
+            KeyError: If the visit to update does not exist.
+            DataValidationError: If a field or link is invalid.
+        """
+        with self._transaction() as connection:
+            existing: dict[str, object] = {}
+            if record_id:
+                existing = self._load_record(connection, "visits", record_id) or {}
+                if not existing:
+                    raise KeyError("Visit not found")
+                timestamp = existing.get("timestamp") or fields.get("timestamp")
+                visit = self._update(
+                    connection, "visits", existing, {**fields, "timestamp": timestamp}
+                )
+            else:
+                visit = self._create(connection, "visits", fields)
+            just_completed = (
+                visit.get("status") == VISIT_COMPLETED
+                and existing.get("status") != VISIT_COMPLETED
+                # Set once, so reopening and completing again adds nothing.
+                and not visit.get("next_visit_id")
+            )
+            if not just_completed:
+                return False
+            # A technician may enter the day the work was done while completing.
+            # The saved date is the scheduled one, and the schedule follows it.
+            return self._schedule_next_visit(
+                connection,
+                visit,
+                str(existing.get("date") or visit["date"]),
+                str(existing.get("time") or visit.get("time") or ""),
+                today,
+            )
+
+    def _schedule_next_visit(
+        self,
+        connection: sqlite3.Connection,
+        visit: dict[str, object],
+        scheduled_date: str,
+        scheduled_time: str,
+        today: str,
+    ) -> bool:
+        """Create the visit that follows a completed one, if it repeats.
+
+        An open visit already due by then takes its place. Otherwise an extra
+        visit between two scheduled ones would start a second schedule.
+        """
+        prop = self._load_record(connection, "properties", str(visit["property_id"])) or {}
+        done_by = max(today, str(visit["date"]))
+        next_date = _next_visit_date(
+            scheduled_date, str(prop.get("visit_frequency") or ""), done_by
+        )
+        if not next_date:
+            return False
+        row = connection.execute(
+            "SELECT id FROM visits WHERE hot_tub_id = ? AND id != ? "
+            "AND json_extract(record, '$.status') IN ('Scheduled', 'In progress') "
+            "AND json_extract(record, '$.date') > ? AND json_extract(record, '$.date') <= ? "
+            "ORDER BY json_extract(record, '$.date') LIMIT 1",
+            (visit["hot_tub_id"], visit["id"], done_by, next_date),
+        ).fetchone()
+        if row is not None:
+            next_visit_id = row[0]
+        else:
+            next_visit = {
+                name: visit.get(name, "")
+                for name in (
+                    "hot_tub_id", "property_id", "customer_id", "service_sku", "billable_value"
+                )
+            }
+            next_visit.update(
+                date=next_date,
+                time=scheduled_time,
+                status=VISIT_SCHEDULED,
+                timestamp=_utc_timestamp(),
+            )
+            next_visit_id = self._create(connection, "visits", next_visit)["id"]
+        self._update(connection, "visits", visit, {"next_visit_id": next_visit_id})
+        return row is None
 
     def delete_record(self, entity_name: str, record_id: str) -> None:
         """Delete a record after checking required child relationships."""
@@ -693,6 +814,47 @@ class SqliteRepository:
 def _utc_timestamp() -> str:
     """Return an ISO-8601 UTC timestamp."""
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+def _next_visit_date(scheduled_date: str, frequency: str, done_by: str) -> str:
+    """Return the first repeat of a scheduled date after another date.
+
+    Counting from the scheduled date keeps weekly customers on their weekday
+    even when a visit is done early or late.
+
+    Args:
+        scheduled_date: ISO date the finished visit was planned for.
+        frequency: The property's visit frequency.
+        done_by: ISO date the next visit must come after.
+
+    Returns:
+        An ISO date, or an empty string if the frequency does not repeat.
+
+    Raises:
+        DataValidationError: If the next date is beyond the calendar.
+    """
+    start = date.fromisoformat(scheduled_date)
+    after = date.fromisoformat(done_by)
+    try:
+        if frequency in WEEKLY_INTERVAL_DAYS:
+            interval = WEEKLY_INTERVAL_DAYS[frequency]
+            repeats = max(1, (after - start).days // interval + 1)
+            return (start + timedelta(days=interval * repeats)).isoformat()
+        if frequency == MONTHLY_FREQUENCY:
+            months = max(1, (after.year - start.year) * 12 + after.month - start.month)
+            next_date = _add_months(start, months)
+            if next_date <= after:
+                next_date = _add_months(start, months + 1)
+            return next_date.isoformat()
+    except (OverflowError, ValueError) as error:
+        raise DataValidationError("Visit Date is too far in the future") from error
+    return ""
+
+def _add_months(start: date, months: int) -> date:
+    """Return the same day in a later month, or that month's last day."""
+    month_index = start.month - 1 + months
+    year, month = start.year + month_index // 12, month_index % 12 + 1
+    last_day = calendar.monthrange(year, month)[1]
+    return date(year, month, min(start.day, last_day))
 
 def _normalize_customer_record(record: dict[str, object]) -> dict[str, object]:
     """Normalize customer text fields and derive the display name."""
